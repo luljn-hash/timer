@@ -1,4 +1,4 @@
-import { PhaseKey, SoundStyle, VoicePrompts } from '../types/breathing';
+import { PhaseKey, SoundStyle, VoiceLang, VoicePrompts } from '../types/breathing';
 
 export function splitVoiceSegments(rawText: string): string[] {
   const raw = rawText.trim();
@@ -16,7 +16,8 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private activeGlideNodes: { osc: OscillatorNode; gain: GainNode } | null = null;
   private keepAliveNode: { osc: OscillatorNode; gain: GainNode } | null = null;
-  private cachedVoice: SpeechSynthesisVoice | null = null;
+  private cachedEsVoice: SpeechSynthesisVoice | null = null;
+  private cachedEnVoice: SpeechSynthesisVoice | null = null;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -33,10 +34,25 @@ class SoundEngine {
     return this.ctx;
   }
 
-  private getSpanishVoice(): SpeechSynthesisVoice | null {
+  private getVoiceForLang(lang: VoiceLang): SpeechSynthesisVoice | null {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
     const voices = window.speechSynthesis.getVoices();
-    if (!voices.length) return this.cachedVoice;
+    if (!voices.length) {
+      return lang === 'en' ? this.cachedEnVoice : this.cachedEsVoice;
+    }
+
+    if (lang === 'en') {
+      const enVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+      if (!enVoices.length) return null;
+      const preferred =
+        enVoices.find((v) =>
+          /google|natural|samantha|daniel|karen|serena|aria|jenny|guy|alex/i.test(v.name)
+        ) ||
+        enVoices.find((v) => v.lang.toLowerCase().includes('us')) ||
+        enVoices[0];
+      this.cachedEnVoice = preferred;
+      return preferred;
+    }
 
     const esVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('es'));
     if (!esVoices.length) return null;
@@ -47,7 +63,7 @@ class SoundEngine {
       esVoices.find((v) => v.lang.toLowerCase().includes('mx') || v.lang.toLowerCase().includes('419')) ||
       esVoices[0];
 
-    this.cachedVoice = preferred;
+    this.cachedEsVoice = preferred;
     return preferred;
   }
 
@@ -94,7 +110,7 @@ class SoundEngine {
     }
   }
 
-  public speakText(text: string) {
+  public speakText(text: string, lang: VoiceLang = 'es', cancelCurrent = true) {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     const cleanText = text
       .replace(/[/\\／]+/g, ' ')
@@ -102,16 +118,16 @@ class SoundEngine {
       .trim();
     if (!cleanText) return;
     try {
-      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+      if (cancelCurrent && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
         window.speechSynthesis.cancel();
       }
       const utterance = new SpeechSynthesisUtterance(cleanText);
-      const voice = this.getSpanishVoice();
+      const voice = this.getVoiceForLang(lang);
       if (voice) {
         utterance.voice = voice;
         utterance.lang = voice.lang;
       } else {
-        utterance.lang = 'es-MX';
+        utterance.lang = lang === 'en' ? 'en-US' : 'es-MX';
       }
       utterance.rate = 0.95;
       utterance.pitch = 1.0;
@@ -136,7 +152,8 @@ class SoundEngine {
     const segments = this.getPhaseSegments(phase, prompts);
     const text = segments[segmentIndex];
     if (!text) return false;
-    this.speakText(text);
+    const lang: VoiceLang = prompts[phase].lang ?? (phase === 'exhale' ? 'en' : 'es');
+    this.speakText(text, lang);
     return true;
   }
 
@@ -160,19 +177,29 @@ class SoundEngine {
       : '';
     const firstSegments = this.getPhaseSegments(firstPhase, prompts);
     const phaseText = firstSegments[0] ?? '';
+    const phaseLang: VoiceLang = prompts[firstPhase].lang ?? (firstPhase === 'exhale' ? 'en' : 'es');
+    const checkInLang: VoiceLang = prompts.checkIn.lang ?? 'es';
+
+    if (!phaseText && !checkInText) return false;
+
+    if (phaseText && checkInText && phaseLang !== checkInLang) {
+      this.speakText(phaseText, phaseLang, true);
+      this.speakText(checkInText, checkInLang, false);
+      return true;
+    }
 
     const combined = [phaseText, checkInText].filter(Boolean).join('. ');
-    if (!combined) return false;
-    this.speakText(combined);
+    const lang = phaseText ? phaseLang : checkInLang;
+    this.speakText(combined, lang, true);
     return true;
   }
 
-  public testPhrase(text: string) {
+  public testPhrase(text: string, lang: VoiceLang = 'es') {
     this.unlock();
     const parts = splitVoiceSegments(text).filter((p) => p.length > 0);
     if (parts.length === 0) return;
     const joined = parts.join('. ');
-    this.speakText(this.formatCheckInText(joined, 5));
+    this.speakText(this.formatCheckInText(joined, 5), lang);
   }
 
   public testPhaseSound(sound: SoundStyle, phase: PhaseKey) {

@@ -15,6 +15,7 @@ import {
   ProgressionMode,
   SessionSummary,
   SoundStyle,
+  VoiceLang,
   VoicePromptKey,
   VoicePrompts,
 } from './types/breathing';
@@ -64,6 +65,7 @@ function sanitizePrompts(raw?: Partial<VoicePrompts>): VoicePrompts {
       result[k] = {
         enabled: typeof entry.enabled === 'boolean' ? entry.enabled : defaults[k].enabled,
         text: typeof entry.text === 'string' ? entry.text : defaults[k].text,
+        lang: entry.lang === 'en' || entry.lang === 'es' ? entry.lang : defaults[k].lang,
       };
     }
   }
@@ -655,6 +657,16 @@ export default function App() {
     }));
   };
 
+  const handleChangeVoicePromptLang = (key: VoicePromptKey, lang: VoiceLang) => {
+    setVoicePrompts((prev) => ({
+      ...prev,
+      [key]: {
+        ...prev[key],
+        lang,
+      },
+    }));
+  };
+
   useEffect(() => {
     if (checkInCycle === null) return;
     const timer = window.setTimeout(() => {
@@ -898,7 +910,8 @@ export default function App() {
           onSetProgressionMode={handleSetProgressionMode}
           onToggleVoicePrompt={handleToggleVoicePrompt}
           onChangeVoicePromptText={handleChangeVoicePromptText}
-          onTestVoicePhrase={(text) => soundEngine.testPhrase(text)}
+          onChangeVoicePromptLang={handleChangeVoicePromptLang}
+          onTestVoicePhrase={(text, lang) => soundEngine.testPhrase(text, lang)}
           onSelectAnimation={setAnimationStyle}
           onSelectPhaseSound={handleSelectPhaseSound}
           onTestPhaseSound={(sound, phase) => soundEngine.testPhaseSound(sound, phase)}

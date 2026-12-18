@@ -11,6 +11,7 @@ import {
   ProgressionMode,
   SOUND_OPTIONS,
   SoundStyle,
+  VoiceLang,
   VoicePromptKey,
   VoicePrompts,
 } from '../types/breathing';
@@ -32,7 +33,8 @@ interface ControlPanelProps {
   onSetProgressionMode: (mode: ProgressionMode) => void;
   onToggleVoicePrompt: (key: VoicePromptKey) => void;
   onChangeVoicePromptText: (key: VoicePromptKey, text: string) => void;
-  onTestVoicePhrase: (text: string) => void;
+  onChangeVoicePromptLang: (key: VoicePromptKey, lang: VoiceLang) => void;
+  onTestVoicePhrase: (text: string, lang: VoiceLang) => void;
   onSelectAnimation: (style: AnimationStyle) => void;
   onSelectPhaseSound: (phase: PhaseKey, style: SoundStyle) => void;
   onTestPhaseSound: (style: SoundStyle, phase: PhaseKey) => void;
@@ -87,6 +89,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onSetProgressionMode,
   onToggleVoicePrompt,
   onChangeVoicePromptText,
+  onChangeVoicePromptLang,
   onTestVoicePhrase,
   onSelectAnimation,
   onSelectPhaseSound,
@@ -326,15 +329,41 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                     )}
                   </label>
 
-                  <button
-                    type="button"
-                    onClick={() => onTestVoicePhrase(cfg.text)}
-                    aria-label={`Probar voz para ${moment.label}`}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[#B8B8AF] hover:text-[#F3F2EA] hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0"
-                  >
-                    <Volume2 className="w-3 h-3 text-[#7E9F79]" />
-                    <span>Probar</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <div
+                      role="group"
+                      aria-label={`Idioma de voz para ${moment.label}`}
+                      className="inline-flex items-center rounded-md bg-[#232321] border border-white/12 p-0.5"
+                    >
+                      {(['es', 'en'] as const).map((langOpt) => {
+                        const active = (cfg.lang ?? 'es') === langOpt;
+                        return (
+                          <button
+                            key={langOpt}
+                            type="button"
+                            onClick={() => onChangeVoicePromptLang(moment.key, langOpt)}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular uppercase transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#7E9F79] text-[#172016] font-semibold'
+                                : 'text-[#A8A89F] hover:text-[#F3F2EA]'
+                            }`}
+                          >
+                            {langOpt}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onTestVoicePhrase(cfg.text, cfg.lang ?? 'es')}
+                      aria-label={`Probar voz para ${moment.label}`}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[#B8B8AF] hover:text-[#F3F2EA] hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0"
+                    >
+                      <Volume2 className="w-3 h-3 text-[#7E9F79]" />
+                      <span>Probar</span>
+                    </button>
+                  </div>
                 </div>
 
                 <input

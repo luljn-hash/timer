@@ -23,11 +23,10 @@ interface ControlPanelProps {
   voicePrompts: VoicePrompts;
   animationStyle: AnimationStyle;
   soundStyle: SoundStyle;
-  hasPendingChanges: boolean;
   onSelectPreset: (presetId: PresetId) => void;
   onDraftChange: (key: keyof PhaseDurations, rawValue: string) => void;
+  onCommitDraftField: (key: keyof PhaseDurations) => void;
   onNudgePhase: (key: PhaseKey, delta: number) => void;
-  onApplyDurations: (e: React.FormEvent) => void;
   onSetProgressionMode: (mode: ProgressionMode) => void;
   onToggleVoicePrompt: (key: VoicePromptKey) => void;
   onChangeVoicePromptText: (key: VoicePromptKey, text: string) => void;
@@ -78,11 +77,10 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   voicePrompts,
   animationStyle,
   soundStyle,
-  hasPendingChanges,
   onSelectPreset,
   onDraftChange,
+  onCommitDraftField,
   onNudgePhase,
-  onApplyDurations,
   onSetProgressionMode,
   onToggleVoicePrompt,
   onChangeVoicePromptText,
@@ -155,8 +153,14 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         </div>
       </section>
 
-      {/* 2x2 Phase Durations + Aplicar */}
-      <form onSubmit={onApplyDurations} className="space-y-3">
+      {/* 2x2 Phase Durations (real-time live updates) */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          (document.activeElement as HTMLElement | null)?.blur();
+        }}
+        className="space-y-3"
+      >
         <div className="grid grid-cols-2 gap-3">
           {(
             [
@@ -201,30 +205,17 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 step={1}
                 value={draftInputs[key]}
                 onChange={(e) => onDraftChange(key, e.target.value)}
+                onBlur={() => onCommitDraftField(key)}
                 className="w-full h-11 px-3 rounded-lg bg-[#F5F4EC] text-[#222220] font-mono-tabular text-base font-medium border-2 border-transparent focus:border-[#D4A039] focus:outline-none transition-colors"
               />
             </div>
           ))}
         </div>
 
-        <div className="flex items-center justify-between gap-3 pt-1">
-          <button
-            type="submit"
-            className={`px-5 py-2.5 rounded-lg text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A039] ${
-              hasPendingChanges
-                ? 'bg-[#8BAE86] hover:bg-[#9ABE95] text-[#172016]'
-                : 'bg-[#7A9B76] hover:bg-[#89AA85] text-[#172016]'
-            }`}
-          >
-            Aplicar
-          </button>
-
-          <span className="text-xs text-[#A8A89F] font-mono-tabular truncate">
-            {hasPendingChanges
-              ? 'Cambios pendientes'
-              : `Activo: ${activeDurations.inhale}s · ${activeDurations.hold1}s · ${activeDurations.exhale}s · ${activeDurations.hold2}s`}
-          </span>
-        </div>
+        <p className="text-xs text-[#A8A89F] font-mono-tabular">
+          Activo ahora: {activeDurations.inhale}s · {activeDurations.hold1}s ·{' '}
+          {activeDurations.exhale}s · {activeDurations.hold2}s
+        </p>
       </form>
 
       <hr className="border-white/10" />

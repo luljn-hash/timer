@@ -222,12 +222,6 @@ export default function App() {
     }
   }, [preset, baseDurations, progressionMode, voicePrompts, animationStyle, soundStyle]);
 
-  const hasPendingChanges =
-    draftInputs.inhale !== String(baseDurations.inhale) ||
-    draftInputs.hold1 !== String(baseDurations.hold1) ||
-    draftInputs.exhale !== String(baseDurations.exhale) ||
-    draftInputs.hold2 !== String(baseDurations.hold2);
-
   const resetSession = useCallback(
     (nextBase: PhaseDurations = baseDurations) => {
       soundEngine.stopActiveGlide();
@@ -461,25 +455,38 @@ export default function App() {
       ...prev,
       [key]: rawValue,
     }));
+
+    if (rawValue.trim() === '') return;
+    const parsed = parseInt(rawValue, 10);
+    if (Number.isNaN(parsed)) return;
+
+    const minVal = key === 'inhale' || key === 'exhale' ? 1 : 0;
+    const safeVal = Math.max(minVal, Math.min(MAX_PROGRESSIVE_SECONDS, parsed));
+
+    setBaseDurations((prev) => ({ ...prev, [key]: safeVal }));
+    const nextActive = {
+      ...timerRef.current.activeDurations,
+      [key]: safeVal,
+    };
+    timerRef.current.activeDurations = nextActive;
+    setActiveDurations(nextActive);
   };
 
-  const handleApplyDurations = (e: React.FormEvent) => {
-    e.preventDefault();
-    const parseField = (raw: string, minVal: number) => {
-      const n = parseInt(raw, 10);
-      if (Number.isNaN(n)) return minVal;
-      return Math.max(minVal, Math.min(120, n));
+  const handleCommitDraftField = (key: keyof PhaseDurations) => {
+    const minVal = key === 'inhale' || key === 'exhale' ? 1 : 0;
+    const parsed = parseInt(draftInputs[key], 10);
+    const safeVal = Number.isNaN(parsed)
+      ? baseDurations[key]
+      : Math.max(minVal, Math.min(MAX_PROGRESSIVE_SECONDS, parsed));
+
+    setDraftInputs((prev) => ({ ...prev, [key]: String(safeVal) }));
+    setBaseDurations((prev) => ({ ...prev, [key]: safeVal }));
+    const nextActive = {
+      ...timerRef.current.activeDurations,
+      [key]: safeVal,
     };
-    const sanitized: PhaseDurations = {
-      inhale: parseField(draftInputs.inhale, 1),
-      hold1: parseField(draftInputs.hold1, 0),
-      exhale: parseField(draftInputs.exhale, 1),
-      hold2: parseField(draftInputs.hold2, 0),
-    };
-    setDraftInputs(durationsToInputs(sanitized));
-    setBaseDurations(sanitized);
-    setSessionSummary(null);
-    resetSession(sanitized);
+    timerRef.current.activeDurations = nextActive;
+    setActiveDurations(nextActive);
   };
 
   // Live per-phase ±10s adjustment (updates base, draft, and active running durations without stopping)
@@ -778,11 +785,10 @@ export default function App() {
           voicePrompts={voicePrompts}
           animationStyle={animationStyle}
           soundStyle={soundStyle}
-          hasPendingChanges={hasPendingChanges}
           onSelectPreset={handleSelectPreset}
           onDraftChange={handleDraftChange}
+          onCommitDraftField={handleCommitDraftField}
           onNudgePhase={handleNudgePhase}
-          onApplyDurations={handleApplyDurations}
           onSetProgressionMode={handleSetProgressionMode}
           onToggleVoicePrompt={handleToggleVoicePrompt}
           onChangeVoicePromptText={handleChangeVoicePromptText}

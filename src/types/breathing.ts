@@ -1,5 +1,7 @@
 export type PhaseKey = 'inhale' | 'hold1' | 'exhale' | 'hold2';
 
+export type ProgressionMode = 'up' | 'steady' | 'down';
+
 export interface PhaseDurations {
   inhale: number;
   hold1: number;

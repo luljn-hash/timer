@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, Pause, Play, RotateCcw, TrendingUp } from 'lucide-react';
+import { Lock, Minus, Pause, Play, Plus, RotateCcw, TrendingDown, TrendingUp } from 'lucide-react';
 import { BreathingVisualizer } from './components/BreathingVisualizer';
 import { CheckInPrompt } from './components/CheckInPrompt';
 import { ControlPanel } from './components/ControlPanel';
@@ -10,6 +10,7 @@ import {
   PhaseDurations,
   PhaseKey,
   PresetId,
+  ProgressionMode,
   SessionSummary,
   SoundStyle,
   VoicePromptKey,
@@ -32,7 +33,8 @@ const DEFAULT_DURATIONS: PhaseDurations = {
 interface StoredPrefs {
   preset: PresetId;
   baseDurations: PhaseDurations;
-  progressiveStep: boolean;
+  progressionMode: ProgressionMode;
+  progressiveStep?: boolean;
   voicePrompts: VoicePrompts;
   animationStyle: AnimationStyle;
   soundStyle: SoundStyle;
@@ -70,15 +72,23 @@ function loadPrefs(): StoredPrefs {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<StoredPrefs>;
+      const resolvedMode: ProgressionMode =
+        parsed.progressionMode === 'up' ||
+        parsed.progressionMode === 'steady' ||
+        parsed.progressionMode === 'down'
+          ? parsed.progressionMode
+          : parsed.progressiveStep === false
+            ? 'steady'
+            : 'up';
       return {
         preset: parsed.preset ?? 'custom',
         baseDurations: {
-          inhale: Math.max(1, Math.min(60, Number(parsed.baseDurations?.inhale) || 4)),
-          hold1: Math.max(0, Math.min(60, Number(parsed.baseDurations?.hold1) ?? 2)),
-          exhale: Math.max(1, Math.min(60, Number(parsed.baseDurations?.exhale) || 4)),
-          hold2: Math.max(0, Math.min(60, Number(parsed.baseDurations?.hold2) ?? 2)),
+          inhale: Math.max(1, Math.min(120, Number(parsed.baseDurations?.inhale) || 4)),
+          hold1: Math.max(0, Math.min(120, Number(parsed.baseDurations?.hold1) ?? 4)),
+          exhale: Math.max(1, Math.min(120, Number(parsed.baseDurations?.exhale) || 4)),
+          hold2: Math.max(0, Math.min(120, Number(parsed.baseDurations?.hold2) ?? 4)),
         },
-        progressiveStep: parsed.progressiveStep ?? true,
+        progressionMode: resolvedMode,
         voicePrompts: sanitizePrompts(parsed.voicePrompts),
         animationStyle: parsed.animationStyle ?? 'default',
         soundStyle: parsed.soundStyle ?? 'glide',
@@ -92,7 +102,7 @@ function loadPrefs(): StoredPrefs {
       return {
         preset: 'custom',
         baseDurations: DEFAULT_DURATIONS,
-        progressiveStep: legacy.progressiveStep ?? true,
+        progressionMode: legacy.progressiveStep === false ? 'steady' : 'up',
         voicePrompts: cloneDefaultPrompts(),
         animationStyle: legacy.animationStyle ?? 'default',
         soundStyle: legacy.soundStyle ?? 'glide',
@@ -105,7 +115,7 @@ function loadPrefs(): StoredPrefs {
   return {
     preset: 'custom',
     baseDurations: DEFAULT_DURATIONS,
-    progressiveStep: true,
+    progressionMode: 'up',
     voicePrompts: cloneDefaultPrompts(),
     animationStyle: 'default',
     soundStyle: 'glide',
@@ -158,7 +168,9 @@ export default function App() {
   );
   const [activeDurations, setActiveDurations] = useState<PhaseDurations>(initial.baseDurations);
 
-  const [progressiveStep, setProgressiveStep] = useState<boolean>(initial.progressiveStep);
+  const [progressionMode, setProgressionMode] = useState<ProgressionMode>(
+    initial.progressionMode
+  );
   const [voicePrompts, setVoicePrompts] = useState<VoicePrompts>(initial.voicePrompts);
   const [animationStyle, setAnimationStyle] = useState<AnimationStyle>(initial.animationStyle);
   const [soundStyle, setSoundStyle] = useState<SoundStyle>(initial.soundStyle);
@@ -177,14 +189,14 @@ export default function App() {
     cyclesCompleted: 0,
     totalSeconds: 0,
     activeDurations: initial.baseDurations,
-    progressiveStep: initial.progressiveStep,
+    progressionMode: initial.progressionMode,
     voicePrompts: initial.voicePrompts,
     soundStyle: initial.soundStyle,
   });
 
   useEffect(() => {
-    timerRef.current.progressiveStep = progressiveStep;
-  }, [progressiveStep]);
+    timerRef.current.progressionMode = progressionMode;
+  }, [progressionMode]);
 
   useEffect(() => {
     timerRef.current.voicePrompts = voicePrompts;
@@ -199,7 +211,7 @@ export default function App() {
       const prefs: StoredPrefs = {
         preset,
         baseDurations,
-        progressiveStep,
+        progressionMode,
         voicePrompts,
         animationStyle,
         soundStyle,
@@ -208,7 +220,7 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [preset, baseDurations, progressiveStep, voicePrompts, animationStyle, soundStyle]);
+  }, [preset, baseDurations, progressionMode, voicePrompts, animationStyle, soundStyle]);
 
   const hasPendingChanges =
     draftInputs.inhale !== String(baseDurations.inhale) ||
@@ -330,11 +342,19 @@ export default function App() {
           setCyclesCompleted(completed);
 
           let nextDurations = state.activeDurations;
-          if (state.progressiveStep) {
+          if (state.progressionMode === 'up') {
             nextDurations = {
               ...state.activeDurations,
               inhale: Math.min(MAX_PROGRESSIVE_SECONDS, state.activeDurations.inhale + 1),
               exhale: Math.min(MAX_PROGRESSIVE_SECONDS, state.activeDurations.exhale + 1),
+            };
+            state.activeDurations = nextDurations;
+            setActiveDurations(nextDurations);
+          } else if (state.progressionMode === 'down') {
+            nextDurations = {
+              ...state.activeDurations,
+              inhale: Math.max(1, state.activeDurations.inhale - 1),
+              exhale: Math.max(1, state.activeDurations.exhale - 1),
             };
             state.activeDurations = nextDurations;
             setActiveDurations(nextDurations);
@@ -448,7 +468,7 @@ export default function App() {
     const parseField = (raw: string, minVal: number) => {
       const n = parseInt(raw, 10);
       if (Number.isNaN(n)) return minVal;
-      return Math.max(minVal, Math.min(60, n));
+      return Math.max(minVal, Math.min(120, n));
     };
     const sanitized: PhaseDurations = {
       inhale: parseField(draftInputs.inhale, 1),
@@ -460,6 +480,36 @@ export default function App() {
     setBaseDurations(sanitized);
     setSessionSummary(null);
     resetSession(sanitized);
+  };
+
+  // Live per-phase ±10s adjustment (updates base, draft, and active running durations without stopping)
+  const handleNudgePhase = (key: PhaseKey, delta: number) => {
+    const minVal = key === 'inhale' || key === 'exhale' ? 1 : 0;
+    const clampVal = (v: number) => Math.max(minVal, Math.min(MAX_PROGRESSIVE_SECONDS, v));
+
+    setPreset('custom');
+    const nextBaseVal = clampVal(baseDurations[key] + delta);
+    const nextBase = { ...baseDurations, [key]: nextBaseVal };
+    setBaseDurations(nextBase);
+    setDraftInputs(durationsToInputs(nextBase));
+
+    const nextActiveVal = clampVal(timerRef.current.activeDurations[key] + delta);
+    const nextActive = { ...timerRef.current.activeDurations, [key]: nextActiveVal };
+    timerRef.current.activeDurations = nextActive;
+    setActiveDurations(nextActive);
+  };
+
+  // Live ±10s adjustment for active inhale + exhale together without stopping
+  const handleNudgeActivePair = (delta: number) => {
+    const clampPair = (v: number) => Math.max(1, Math.min(MAX_PROGRESSIVE_SECONDS, v));
+    const curr = timerRef.current.activeDurations;
+    const nextActive: PhaseDurations = {
+      ...curr,
+      inhale: clampPair(curr.inhale + delta),
+      exhale: clampPair(curr.exhale + delta),
+    };
+    timerRef.current.activeDurations = nextActive;
+    setActiveDurations(nextActive);
   };
 
   const handleSelectSound = (nextSound: SoundStyle) => {
@@ -500,16 +550,9 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [checkInCycle]);
 
-  const handleKeepIncreasing = () => {
-    setProgressiveStep(true);
-    timerRef.current.progressiveStep = true;
-    setCheckInCycle(null);
-  };
-
-  const handleKeepSteady = () => {
-    setProgressiveStep(false);
-    timerRef.current.progressiveStep = false;
-    setCheckInCycle(null);
+  const handleSetProgressionMode = (mode: ProgressionMode) => {
+    setProgressionMode(mode);
+    timerRef.current.progressionMode = mode;
   };
 
   const handleStopFromCheckIn = () => {
@@ -525,17 +568,8 @@ export default function App() {
     setSessionSummary(summary);
   };
 
-  const handleToggleStabilize = () => {
-    setProgressiveStep((prev) => {
-      const next = !prev;
-      timerRef.current.progressiveStep = next;
-      return next;
-    });
-    setCheckInCycle(null);
-  };
-
   const currentPhaseDuration = activeDurations[currentPhase];
-  const addedSeconds = activeDurations.inhale - baseDurations.inhale;
+  const deltaSeconds = activeDurations.inhale - baseDurations.inhale;
   const nextCheckInCycle = (Math.floor(cyclesCompleted / 5) + 1) * 5;
   const checkInEvery5 = voicePrompts.checkIn.enabled;
 
@@ -568,7 +602,7 @@ export default function App() {
             onToggleRun={handleToggleRun}
           />
 
-          {/* Primary Play/Pause, Stabilize, & Reset controls */}
+          {/* Primary Play/Pause & Reset controls */}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
@@ -590,33 +624,6 @@ export default function App() {
 
             <button
               type="button"
-              onClick={handleToggleStabilize}
-              title={
-                progressiveStep
-                  ? 'Fijar los segundos actuales sin detener la respiración'
-                  : 'Reanudar el aumento de +1s por ciclo sin detener'
-              }
-              className={`inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl border font-medium text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A039] ${
-                progressiveStep
-                  ? 'border-[#D4A039]/50 bg-[#D4A039]/12 hover:bg-[#D4A039]/20 text-[#F3E3BE]'
-                  : 'border-[#7E9F79]/50 bg-[#7E9F79]/15 hover:bg-[#7E9F79]/25 text-[#D8E8D5]'
-              }`}
-            >
-              {progressiveStep ? (
-                <>
-                  <Lock className="w-4 h-4" />
-                  <span>Estabilizar tiempo</span>
-                </>
-              ) : (
-                <>
-                  <TrendingUp className="w-4 h-4" />
-                  <span>Reanudar +1s</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
               onClick={() => {
                 setSessionSummary(null);
                 resetSession();
@@ -628,13 +635,91 @@ export default function App() {
             </button>
           </div>
 
+          {/* Live rhythm controls (never pause or reset session) */}
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <div
+              role="group"
+              aria-label="Modo de cambio por ciclo"
+              className="inline-flex items-center p-1 rounded-xl bg-[#2E2E2C] border border-white/10 gap-1"
+            >
+              <button
+                type="button"
+                onClick={() => handleSetProgressionMode('up')}
+                className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  progressionMode === 'up'
+                    ? 'bg-[#7E9F79] text-[#172016] font-semibold'
+                    : 'text-[#C8C7BD] hover:text-[#F3F2EA] hover:bg-white/[0.06] font-medium'
+                }`}
+              >
+                <TrendingUp className="w-3.5 h-3.5" />
+                <span>+1s / ciclo</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSetProgressionMode('steady')}
+                className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  progressionMode === 'steady'
+                    ? 'bg-[#D4A039] text-[#1B1810] font-semibold'
+                    : 'text-[#C8C7BD] hover:text-[#F3F2EA] hover:bg-white/[0.06] font-medium'
+                }`}
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Estabilizar</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSetProgressionMode('down')}
+                className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  progressionMode === 'down'
+                    ? 'bg-[#89A798] text-[#141D18] font-semibold'
+                    : 'text-[#C8C7BD] hover:text-[#F3F2EA] hover:bg-white/[0.06] font-medium'
+                }`}
+              >
+                <TrendingDown className="w-3.5 h-3.5" />
+                <span>-1s / ciclo</span>
+              </button>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Ajuste rápido de 10 segundos en inhala y exhala"
+              className="inline-flex items-center gap-1.5"
+            >
+              <button
+                type="button"
+                onClick={() => handleNudgeActivePair(-10)}
+                title="Disminuir 10 segundos en inhala y exhala sin detener"
+                className="inline-flex items-center gap-1 min-h-[44px] px-3 py-2 rounded-xl bg-[#2E2E2C] border border-white/12 hover:bg-white/[0.08] text-[#E2E1D5] font-mono-tabular font-medium text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Minus className="w-3.5 h-3.5" />
+                <span>10s</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleNudgeActivePair(10)}
+                title="Aumentar 10 segundos en inhala y exhala sin detener"
+                className="inline-flex items-center gap-1 min-h-[44px] px-3 py-2 rounded-xl bg-[#2E2E2C] border border-white/12 hover:bg-white/[0.08] text-[#E2E1D5] font-mono-tabular font-medium text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>10s</span>
+              </button>
+            </div>
+          </div>
+
           {/* Clean unboxed live session metadata */}
           <div className="mt-5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-[#B8B8AF] font-mono-tabular">
             <span>Ciclo {cyclesCompleted + 1}</span>
             <span aria-hidden="true" className="text-[#787870]">·</span>
             <span>
               Inhala {activeDurations.inhale}s
-              {addedSeconds > 0 ? ` (+${addedSeconds}s)` : ''}
+              {deltaSeconds > 0
+                ? ` (+${deltaSeconds}s)`
+                : deltaSeconds < 0
+                  ? ` (${deltaSeconds}s)`
+                  : ''}
             </span>
             <span aria-hidden="true" className="text-[#787870]">·</span>
             <span>Exhala {activeDurations.exhale}s</span>
@@ -653,9 +738,8 @@ export default function App() {
             <CheckInPrompt
               cyclesCompleted={checkInCycle}
               currentDurations={activeDurations}
-              progressiveStep={progressiveStep}
-              onKeepIncreasing={handleKeepIncreasing}
-              onKeepSteady={handleKeepSteady}
+              progressionMode={progressionMode}
+              onSetProgressionMode={handleSetProgressionMode}
               onStopSession={handleStopFromCheckIn}
               onDismiss={() => setCheckInCycle(null)}
             />
@@ -690,15 +774,16 @@ export default function App() {
           draftInputs={draftInputs}
           baseDurations={baseDurations}
           activeDurations={activeDurations}
-          progressiveStep={progressiveStep}
+          progressionMode={progressionMode}
           voicePrompts={voicePrompts}
           animationStyle={animationStyle}
           soundStyle={soundStyle}
           hasPendingChanges={hasPendingChanges}
           onSelectPreset={handleSelectPreset}
           onDraftChange={handleDraftChange}
+          onNudgePhase={handleNudgePhase}
           onApplyDurations={handleApplyDurations}
-          onToggleProgressive={() => setProgressiveStep((prev) => !prev)}
+          onSetProgressionMode={handleSetProgressionMode}
           onToggleVoicePrompt={handleToggleVoicePrompt}
           onChangeVoicePromptText={handleChangeVoicePromptText}
           onTestVoicePhrase={(text) => soundEngine.testPhrase(text)}

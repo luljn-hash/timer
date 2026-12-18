@@ -1,13 +1,12 @@
 import React from 'react';
 import { Volume2, X } from 'lucide-react';
-import { PhaseDurations } from '../types/breathing';
+import { PhaseDurations, ProgressionMode } from '../types/breathing';
 
 interface CheckInPromptProps {
   cyclesCompleted: number;
   currentDurations: PhaseDurations;
-  progressiveStep: boolean;
-  onKeepIncreasing: () => void;
-  onKeepSteady: () => void;
+  progressionMode: ProgressionMode;
+  onSetProgressionMode: (mode: ProgressionMode) => void;
   onStopSession: () => void;
   onDismiss: () => void;
 }
@@ -15,9 +14,8 @@ interface CheckInPromptProps {
 export const CheckInPrompt: React.FC<CheckInPromptProps> = ({
   cyclesCompleted,
   currentDurations,
-  progressiveStep,
-  onKeepIncreasing,
-  onKeepSteady,
+  progressionMode,
+  onSetProgressionMode,
   onStopSession,
   onDismiss,
 }) => {
@@ -25,7 +23,7 @@ export const CheckInPrompt: React.FC<CheckInPromptProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className="mt-5 w-full max-w-md bg-[#2E2E2C] border border-[#7E9F79]/40 rounded-2xl p-4 sm:p-5 space-y-3.5"
+      className="mt-5 w-full max-w-lg bg-[#2E2E2C] border border-[#7E9F79]/40 rounded-2xl p-4 sm:p-5 space-y-3.5"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-2.5">
@@ -36,7 +34,7 @@ export const CheckInPrompt: React.FC<CheckInPromptProps> = ({
             </p>
             <p className="text-xs text-[#C8C7BD] leading-relaxed">
               La respiración sigue en curso ({currentDurations.inhale}s inhala ·{' '}
-              {currentDurations.exhale}s exhala). ¿Le seguimos aumentando o paramos?
+              {currentDurations.exhale}s exhala). ¿Cómo quieres continuar?
             </p>
           </div>
         </div>
@@ -54,18 +52,47 @@ export const CheckInPrompt: React.FC<CheckInPromptProps> = ({
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={onKeepIncreasing}
-          className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#7E9F79] hover:bg-[#8DAE88] text-[#172016] font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap"
+          onClick={() => {
+            onSetProgressionMode('up');
+            onDismiss();
+          }}
+          className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs transition-colors cursor-pointer whitespace-nowrap ${
+            progressionMode === 'up'
+              ? 'bg-[#7E9F79] hover:bg-[#8DAE88] text-[#172016] font-semibold'
+              : 'bg-white/[0.08] hover:bg-white/[0.14] text-[#F3F2EA] font-medium'
+          }`}
         >
-          {progressiveStep ? 'Seguir aumentando' : 'Activar aumento'}
+          Subir +1s
         </button>
 
         <button
           type="button"
-          onClick={onKeepSteady}
-          className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-[#F3F2EA] font-medium text-xs transition-colors cursor-pointer whitespace-nowrap"
+          onClick={() => {
+            onSetProgressionMode('steady');
+            onDismiss();
+          }}
+          className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs transition-colors cursor-pointer whitespace-nowrap ${
+            progressionMode === 'steady'
+              ? 'bg-[#7E9F79] hover:bg-[#8DAE88] text-[#172016] font-semibold'
+              : 'bg-white/[0.08] hover:bg-white/[0.14] text-[#F3F2EA] font-medium'
+          }`}
         >
-          Mantener ritmo
+          Estabilizar
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onSetProgressionMode('down');
+            onDismiss();
+          }}
+          className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs transition-colors cursor-pointer whitespace-nowrap ${
+            progressionMode === 'down'
+              ? 'bg-[#7E9F79] hover:bg-[#8DAE88] text-[#172016] font-semibold'
+              : 'bg-white/[0.08] hover:bg-white/[0.14] text-[#F3F2EA] font-medium'
+          }`}
+        >
+          Bajar -1s
         </button>
 
         <button

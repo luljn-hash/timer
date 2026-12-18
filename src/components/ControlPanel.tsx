@@ -5,7 +5,9 @@ import {
   AnimationStyle,
   PRESET_OPTIONS,
   PhaseDurations,
+  PhaseKey,
   PresetId,
+  ProgressionMode,
   SOUND_OPTIONS,
   SoundStyle,
   VoicePromptKey,
@@ -17,15 +19,16 @@ interface ControlPanelProps {
   draftInputs: Record<keyof PhaseDurations, string>;
   baseDurations: PhaseDurations;
   activeDurations: PhaseDurations;
-  progressiveStep: boolean;
+  progressionMode: ProgressionMode;
   voicePrompts: VoicePrompts;
   animationStyle: AnimationStyle;
   soundStyle: SoundStyle;
   hasPendingChanges: boolean;
   onSelectPreset: (presetId: PresetId) => void;
   onDraftChange: (key: keyof PhaseDurations, rawValue: string) => void;
+  onNudgePhase: (key: PhaseKey, delta: number) => void;
   onApplyDurations: (e: React.FormEvent) => void;
-  onToggleProgressive: () => void;
+  onSetProgressionMode: (mode: ProgressionMode) => void;
   onToggleVoicePrompt: (key: VoicePromptKey) => void;
   onChangeVoicePromptText: (key: VoicePromptKey, text: string) => void;
   onTestVoicePhrase: (text: string) => void;
@@ -71,15 +74,16 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   preset,
   draftInputs,
   activeDurations,
-  progressiveStep,
+  progressionMode,
   voicePrompts,
   animationStyle,
   soundStyle,
   hasPendingChanges,
   onSelectPreset,
   onDraftChange,
+  onNudgePhase,
   onApplyDurations,
-  onToggleProgressive,
+  onSetProgressionMode,
   onToggleVoicePrompt,
   onChangeVoicePromptText,
   onTestVoicePhrase,
@@ -154,81 +158,53 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
       {/* 2x2 Phase Durations + Aplicar */}
       <form onSubmit={onApplyDurations} className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label
-              htmlFor="input-inhale"
-              className="block text-xs font-medium text-[#C8C7BD] mb-1.5"
-            >
-              Inhala (seg)
-            </label>
-            <input
-              id="input-inhale"
-              type="number"
-              min={1}
-              max={60}
-              step={1}
-              value={draftInputs.inhale}
-              onChange={(e) => onDraftChange('inhale', e.target.value)}
-              className="w-full h-11 px-3 rounded-lg bg-[#F5F4EC] text-[#222220] font-mono-tabular text-base font-medium border-2 border-transparent focus:border-[#D4A039] focus:outline-none transition-colors"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="input-hold1"
-              className="block text-xs font-medium text-[#C8C7BD] mb-1.5"
-            >
-              Mantén (seg)
-            </label>
-            <input
-              id="input-hold1"
-              type="number"
-              min={0}
-              max={60}
-              step={1}
-              value={draftInputs.hold1}
-              onChange={(e) => onDraftChange('hold1', e.target.value)}
-              className="w-full h-11 px-3 rounded-lg bg-[#F5F4EC] text-[#222220] font-mono-tabular text-base font-medium border-2 border-transparent focus:border-[#D4A039] focus:outline-none transition-colors"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="input-exhale"
-              className="block text-xs font-medium text-[#C8C7BD] mb-1.5"
-            >
-              Exhala (seg)
-            </label>
-            <input
-              id="input-exhale"
-              type="number"
-              min={1}
-              max={60}
-              step={1}
-              value={draftInputs.exhale}
-              onChange={(e) => onDraftChange('exhale', e.target.value)}
-              className="w-full h-11 px-3 rounded-lg bg-[#F5F4EC] text-[#222220] font-mono-tabular text-base font-medium border-2 border-transparent focus:border-[#D4A039] focus:outline-none transition-colors"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="input-hold2"
-              className="block text-xs font-medium text-[#C8C7BD] mb-1.5"
-            >
-              Mantén final (seg)
-            </label>
-            <input
-              id="input-hold2"
-              type="number"
-              min={0}
-              max={60}
-              step={1}
-              value={draftInputs.hold2}
-              onChange={(e) => onDraftChange('hold2', e.target.value)}
-              className="w-full h-11 px-3 rounded-lg bg-[#F5F4EC] text-[#222220] font-mono-tabular text-base font-medium border-2 border-transparent focus:border-[#D4A039] focus:outline-none transition-colors"
-            />
-          </div>
+          {(
+            [
+              { key: 'inhale', label: 'Inhala', min: 1 },
+              { key: 'hold1', label: 'Mantén', min: 0 },
+              { key: 'exhale', label: 'Exhala', min: 1 },
+              { key: 'hold2', label: 'Mantén final', min: 0 },
+            ] as const
+          ).map(({ key, label, min }) => (
+            <div key={key}>
+              <div className="flex items-center justify-between gap-1 mb-1.5">
+                <label
+                  htmlFor={`input-${key}`}
+                  className="text-xs font-medium text-[#C8C7BD] truncate"
+                >
+                  {label} (s)
+                </label>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onNudgePhase(key, -10)}
+                    aria-label={`Restar 10 segundos a ${label}`}
+                    className="px-1.5 py-0.5 rounded bg-white/[0.08] hover:bg-white/[0.16] text-[11px] font-mono-tabular font-medium text-[#E2E1D5] transition-colors cursor-pointer"
+                  >
+                    -10
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNudgePhase(key, 10)}
+                    aria-label={`Sumar 10 segundos a ${label}`}
+                    className="px-1.5 py-0.5 rounded bg-white/[0.08] hover:bg-white/[0.16] text-[11px] font-mono-tabular font-medium text-[#E2E1D5] transition-colors cursor-pointer"
+                  >
+                    +10
+                  </button>
+                </div>
+              </div>
+              <input
+                id={`input-${key}`}
+                type="number"
+                min={min}
+                max={120}
+                step={1}
+                value={draftInputs[key]}
+                onChange={(e) => onDraftChange(key, e.target.value)}
+                className="w-full h-11 px-3 rounded-lg bg-[#F5F4EC] text-[#222220] font-mono-tabular text-base font-medium border-2 border-transparent focus:border-[#D4A039] focus:outline-none transition-colors"
+              />
+            </div>
+          ))}
         </div>
 
         <div className="flex items-center justify-between gap-3 pt-1">
@@ -253,41 +229,49 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
 
       <hr className="border-white/10" />
 
-      {/* Progressive breathing */}
-      <section aria-labelledby="progression-heading" className="space-y-2">
+      {/* Cycle Progression Mode */}
+      <section aria-labelledby="progression-heading" className="space-y-2.5">
         <h2
           id="progression-heading"
           className="text-xs font-medium text-[#A8A89F] tracking-wide"
         >
-          Progresión por ciclo
+          Progresión por ciclo (inhala y exhala)
         </h2>
 
-        <label className="flex items-start gap-3 p-2.5 -mx-2.5 rounded-xl hover:bg-white/[0.04] transition-colors cursor-pointer">
-          <input
-            type="checkbox"
-            checked={progressiveStep}
-            onChange={onToggleProgressive}
-            className="sr-only"
-          />
-          <span
-            aria-hidden="true"
-            className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-              progressiveStep
-                ? 'bg-[#7E9F79] border-[#7E9F79] text-[#172016]'
-                : 'bg-transparent border-[#8E8E85] text-transparent'
-            }`}
-          >
-            <Check className="w-3.5 h-3.5 stroke-[2.75]" />
-          </span>
-          <span className="flex-1 min-w-0">
-            <span className="block text-sm font-medium text-[#F3F2EA] leading-snug">
-              Crecer +1s en inhala y exhala cada ciclo
-            </span>
-            <span className="block text-xs text-[#A8A89F] mt-0.5 leading-relaxed">
-              Al completar cada ciclo, la inhalación y la exhalación suman un segundo.
-            </span>
-          </span>
-        </label>
+        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#232321] border border-white/10">
+          {(
+            [
+              { id: 'up', label: 'Subir +1s' },
+              { id: 'steady', label: 'Estable' },
+              { id: 'down', label: 'Bajar -1s' },
+            ] as const
+          ).map((mode) => {
+            const active = progressionMode === mode.id;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => onSetProgressionMode(mode.id)}
+                className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'bg-[#7E9F79] text-[#172016] font-semibold'
+                    : 'text-[#C8C7BD] hover:text-[#F3F2EA] hover:bg-white/[0.06] font-medium'
+                }`}
+              >
+                {mode.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <p className="text-xs text-[#A8A89F] leading-relaxed">
+          {progressionMode === 'up' &&
+            'Suma 1 segundo a inhala y exhala al terminar cada ciclo.'}
+          {progressionMode === 'steady' &&
+            'Mantiene el ritmo actual fijo sin subir ni bajar.'}
+          {progressionMode === 'down' &&
+            'Disminuye 1 segundo en inhala y exhala al terminar cada ciclo (mínimo 1s).'}
+        </p>
       </section>
 
       <hr className="border-white/10" />

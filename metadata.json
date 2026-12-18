@@ -1,0 +1,6 @@
+{
+  "name": "Calma · Respiración Progresiva",
+  "description": "Temporizador visual de respiración guiada con incremento progresivo por ciclo y pausas de control cada 5 ciclos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,269 @@
+import { PhaseKey, SoundStyle } from '../types/breathing';
+
+class SoundEngine {
+  private ctx: AudioContext | null = null;
+  private activeGlideNodes: { osc: OscillatorNode; gain: GainNode } | null = null;
+  private cachedVoice: SpeechSynthesisVoice | null = null;
+
+  private ensureContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  }
+
+  private getSpanishVoice(): SpeechSynthesisVoice | null {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+    const voices = window.speechSynthesis.getVoices();
+    if (!voices.length) return this.cachedVoice;
+
+    const esVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('es'));
+    if (!esVoices.length) return null;
+
+    // Prefer natural / Google / Microsoft / Apple voices in Spanish
+    const preferred =
+      esVoices.find((v) => /google|natural|paulina|monica|helena|sabina|juan|diego/i.test(v.name)) ||
+      esVoices.find((v) => v.lang.toLowerCase().includes('mx') || v.lang.toLowerCase().includes('419')) ||
+      esVoices[0];
+
+    this.cachedVoice = preferred;
+    return preferred;
+  }
+
+  public unlock() {
+    this.ensureContext();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.getVoices();
+    }
+  }
+
+  public stopVoice() {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+  public speakText(text: string) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      const voice = this.getSpanishVoice();
+      if (voice) {
+        utterance.voice = voice;
+        utterance.lang = voice.lang;
+      } else {
+        utterance.lang = 'es-MX';
+      }
+      utterance.rate = 0.92;
+      utterance.pitch = 1.0;
+      utterance.volume = 0.95;
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      // Ignore synthesis errors on unsupported browsers
+    }
+  }
+
+  public speakCheckIn(cyclesCompleted: number) {
+    this.speakText(
+      `Llevas ${cyclesCompleted} ciclos. ¿Cómo vas? ¿Le seguimos aumentando o paramos?`
+    );
+  }
+
+  public testVoice() {
+    this.unlock();
+    this.speakText('Llevas 5 ciclos. ¿Cómo vas? ¿Le seguimos aumentando o paramos?');
+  }
+
+  public stopActiveGlide() {
+    if (!this.activeGlideNodes || !this.ctx) return;
+    try {
+      const { osc, gain } = this.activeGlideNodes;
+      const now = this.ctx.currentTime;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+      osc.stop(now + 0.09);
+    } catch {
+      // Ignore already stopped oscillators
+    }
+    this.activeGlideNodes = null;
+  }
+
+  public playPhaseCue(
+    sound: SoundStyle,
+    phase: PhaseKey,
+    durationSeconds: number,
+    volumeScale = 1
+  ) {
+    this.stopActiveGlide();
+    if (sound === 'none' || durationSeconds <= 0) return;
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const scale = Math.max(0.1, Math.min(1, volumeScale));
+
+    if (sound === 'beeps') {
+      const freqMap: Record<PhaseKey, number> = {
+        inhale: 528,
+        hold1: 440,
+        exhale: 396,
+        hold2: 417,
+      };
+      this.playTone(ctx, freqMap[phase], now, 0.18, 0.12 * scale, 'sine');
+      return;
+    }
+
+    if (sound === 'bell') {
+      const freqMap: Record<PhaseKey, number> = {
+        inhale: 432,
+        hold1: 540,
+        exhale: 324,
+        hold2: 486,
+      };
+      const base = freqMap[phase];
+      this.playBell(
+        ctx,
+        base,
+        now,
+        Math.min(2.2, Math.max(0.8, durationSeconds * 0.7)),
+        scale
+      );
+      return;
+    }
+
+    if (sound === 'chime') {
+      const chordMap: Record<PhaseKey, number[]> = {
+        inhale: [523.25, 659.25],
+        hold1: [587.33, 783.99],
+        exhale: [493.88, 392.0],
+        hold2: [440.0, 523.25],
+      };
+      const notes = chordMap[phase];
+      notes.forEach((freq, idx) => {
+        this.playTone(ctx, freq, now + idx * 0.09, 0.75, 0.08 * scale, 'triangle');
+      });
+      return;
+    }
+
+    if (sound === 'glide') {
+      this.startGlide(ctx, phase, durationSeconds, scale);
+    }
+  }
+
+  private playTone(
+    ctx: AudioContext,
+    freq: number,
+    startTime: number,
+    duration: number,
+    peakGain: number,
+    type: OscillatorType
+  ) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, startTime);
+
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(peakGain, startTime + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(startTime);
+    osc.stop(startTime + duration + 0.02);
+  }
+
+  private playBell(
+    ctx: AudioContext,
+    freq: number,
+    startTime: number,
+    decay: number,
+    scale = 1
+  ) {
+    const partials = [
+      { ratio: 1, amp: 0.14 * scale },
+      { ratio: 2, amp: 0.045 * scale },
+      { ratio: 2.98, amp: 0.02 * scale },
+    ];
+
+    partials.forEach(({ ratio, amp }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * ratio, startTime);
+
+      gain.gain.setValueAtTime(0.0001, startTime);
+      gain.gain.linearRampToValueAtTime(amp, startTime + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + decay);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(startTime);
+      osc.stop(startTime + decay + 0.03);
+    });
+  }
+
+  private startGlide(
+    ctx: AudioContext,
+    phase: PhaseKey,
+    durationSeconds: number,
+    scale = 1
+  ) {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'sine';
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(750, now);
+
+    const safeDur = Math.max(0.2, durationSeconds);
+
+    if (phase === 'inhale') {
+      osc.frequency.setValueAtTime(196, now);
+      osc.frequency.exponentialRampToValueAtTime(329.63, now + safeDur);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.085 * scale, now + Math.min(0.35, safeDur * 0.25));
+      gain.gain.setValueAtTime(0.085 * scale, now + Math.max(0.05, safeDur - 0.15));
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
+    } else if (phase === 'exhale') {
+      osc.frequency.setValueAtTime(329.63, now);
+      osc.frequency.exponentialRampToValueAtTime(174.61, now + safeDur);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.085 * scale, now + Math.min(0.3, safeDur * 0.2));
+      gain.gain.setValueAtTime(0.085 * scale, now + Math.max(0.05, safeDur - 0.2));
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
+    } else {
+      const holdFreq = phase === 'hold1' ? 329.63 : 174.61;
+      osc.frequency.setValueAtTime(holdFreq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.035 * scale, now + 0.15);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
+    }
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(now);
+    osc.stop(now + safeDur + 0.04);
+
+    this.activeGlideNodes = { osc, gain };
+  }
+}
+
+export const soundEngine = new SoundEngine();

@@ -1,0 +1,550 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pause, Play, RotateCcw } from 'lucide-react';
+import { BreathingVisualizer } from './components/BreathingVisualizer';
+import { CheckInPrompt } from './components/CheckInPrompt';
+import { ControlPanel } from './components/ControlPanel';
+import {
+  AnimationStyle,
+  PRESET_OPTIONS,
+  PhaseDurations,
+  PhaseKey,
+  PresetId,
+  SessionSummary,
+  SoundStyle,
+} from './types/breathing';
+import { soundEngine } from './utils/soundEngine';
+
+const STORAGE_KEY = 'calma_breathing_prefs_v1';
+const PHASE_SEQUENCE: PhaseKey[] = ['inhale', 'hold1', 'exhale', 'hold2'];
+const MAX_PROGRESSIVE_SECONDS = 120;
+
+const DEFAULT_DURATIONS: PhaseDurations = {
+  inhale: 4,
+  hold1: 2,
+  exhale: 4,
+  hold2: 2,
+};
+
+interface StoredPrefs {
+  preset: PresetId;
+  baseDurations: PhaseDurations;
+  progressiveStep: boolean;
+  checkInEvery5: boolean;
+  animationStyle: AnimationStyle;
+  soundStyle: SoundStyle;
+}
+
+function loadPrefs(): StoredPrefs {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return {
+        preset: 'custom',
+        baseDurations: DEFAULT_DURATIONS,
+        progressiveStep: true,
+        checkInEvery5: true,
+        animationStyle: 'default',
+        soundStyle: 'glide',
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<StoredPrefs>;
+    return {
+      preset: parsed.preset ?? 'custom',
+      baseDurations: {
+        inhale: Math.max(1, Math.min(60, Number(parsed.baseDurations?.inhale) || 4)),
+        hold1: Math.max(0, Math.min(60, Number(parsed.baseDurations?.hold1) ?? 2)),
+        exhale: Math.max(1, Math.min(60, Number(parsed.baseDurations?.exhale) || 4)),
+        hold2: Math.max(0, Math.min(60, Number(parsed.baseDurations?.hold2) ?? 2)),
+      },
+      progressiveStep: parsed.progressiveStep ?? true,
+      checkInEvery5: parsed.checkInEvery5 ?? true,
+      animationStyle: parsed.animationStyle ?? 'default',
+      soundStyle: parsed.soundStyle ?? 'glide',
+    };
+  } catch {
+    return {
+      preset: 'custom',
+      baseDurations: DEFAULT_DURATIONS,
+      progressiveStep: true,
+      checkInEvery5: true,
+      animationStyle: 'default',
+      soundStyle: 'glide',
+    };
+  }
+}
+
+function formatDuration(totalSec: number): string {
+  const rounded = Math.floor(totalSec);
+  const mins = Math.floor(rounded / 60);
+  const secs = rounded % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function getNextNonZeroPhase(afterPhase: PhaseKey | null, durations: PhaseDurations): {
+  phase: PhaseKey;
+  wrappedCycle: boolean;
+} {
+  const startIdx = afterPhase ? PHASE_SEQUENCE.indexOf(afterPhase) + 1 : 0;
+  for (let i = startIdx; i < PHASE_SEQUENCE.length; i++) {
+    const candidate = PHASE_SEQUENCE[i];
+    if (durations[candidate] > 0) {
+      return { phase: candidate, wrappedCycle: false };
+    }
+  }
+  for (let i = 0; i < PHASE_SEQUENCE.length; i++) {
+    const candidate = PHASE_SEQUENCE[i];
+    if (durations[candidate] > 0) {
+      return { phase: candidate, wrappedCycle: true };
+    }
+  }
+  return { phase: 'inhale', wrappedCycle: true };
+}
+
+function durationsToInputs(d: PhaseDurations): Record<keyof PhaseDurations, string> {
+  return {
+    inhale: String(d.inhale),
+    hold1: String(d.hold1),
+    exhale: String(d.exhale),
+    hold2: String(d.hold2),
+  };
+}
+
+export default function App() {
+  const initial = useMemo(() => loadPrefs(), []);
+
+  const [preset, setPreset] = useState<PresetId>(initial.preset);
+  const [baseDurations, setBaseDurations] = useState<PhaseDurations>(initial.baseDurations);
+  const [draftInputs, setDraftInputs] = useState<Record<keyof PhaseDurations, string>>(() =>
+    durationsToInputs(initial.baseDurations)
+  );
+  const [activeDurations, setActiveDurations] = useState<PhaseDurations>(initial.baseDurations);
+
+  const [progressiveStep, setProgressiveStep] = useState<boolean>(initial.progressiveStep);
+  const [checkInEvery5, setCheckInEvery5] = useState<boolean>(initial.checkInEvery5);
+  const [animationStyle, setAnimationStyle] = useState<AnimationStyle>(initial.animationStyle);
+  const [soundStyle, setSoundStyle] = useState<SoundStyle>(initial.soundStyle);
+
+  const [isRunning, setIsRunning] = useState<boolean>(false);
+  const [currentPhase, setCurrentPhase] = useState<PhaseKey>('inhale');
+  const [phaseElapsed, setPhaseElapsed] = useState<number>(0);
+  const [cyclesCompleted, setCyclesCompleted] = useState<number>(0);
+  const [totalSeconds, setTotalSeconds] = useState<number>(0);
+  const [checkInCycle, setCheckInCycle] = useState<number | null>(null);
+  const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null);
+
+  // Refs for accurate 60fps animation loop without stale closures
+  const timerRef = useRef({
+    phase: 'inhale' as PhaseKey,
+    elapsed: 0,
+    cyclesCompleted: 0,
+    totalSeconds: 0,
+    activeDurations: initial.baseDurations,
+    progressiveStep: initial.progressiveStep,
+    checkInEvery5: initial.checkInEvery5,
+    soundStyle: initial.soundStyle,
+  });
+
+  useEffect(() => {
+    timerRef.current.progressiveStep = progressiveStep;
+  }, [progressiveStep]);
+
+  useEffect(() => {
+    timerRef.current.checkInEvery5 = checkInEvery5;
+  }, [checkInEvery5]);
+
+  useEffect(() => {
+    timerRef.current.soundStyle = soundStyle;
+  }, [soundStyle]);
+
+  useEffect(() => {
+    try {
+      const prefs: StoredPrefs = {
+        preset,
+        baseDurations,
+        progressiveStep,
+        checkInEvery5,
+        animationStyle,
+        soundStyle,
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [preset, baseDurations, progressiveStep, checkInEvery5, animationStyle, soundStyle]);
+
+  const hasPendingChanges =
+    draftInputs.inhale !== String(baseDurations.inhale) ||
+    draftInputs.hold1 !== String(baseDurations.hold1) ||
+    draftInputs.exhale !== String(baseDurations.exhale) ||
+    draftInputs.hold2 !== String(baseDurations.hold2);
+
+  const resetSession = useCallback(
+    (nextBase: PhaseDurations = baseDurations) => {
+      soundEngine.stopActiveGlide();
+      soundEngine.stopVoice();
+      setIsRunning(false);
+      setCheckInCycle(null);
+      setCurrentPhase('inhale');
+      setPhaseElapsed(0);
+      setCyclesCompleted(0);
+      setTotalSeconds(0);
+      setActiveDurations(nextBase);
+
+      timerRef.current.phase = 'inhale';
+      timerRef.current.elapsed = 0;
+      timerRef.current.cyclesCompleted = 0;
+      timerRef.current.totalSeconds = 0;
+      timerRef.current.activeDurations = nextBase;
+    },
+    [baseDurations]
+  );
+
+  const handleToggleRun = useCallback(() => {
+    soundEngine.unlock();
+
+    if (isRunning) {
+      soundEngine.stopActiveGlide();
+      soundEngine.stopVoice();
+      setIsRunning(false);
+      return;
+    }
+
+    setSessionSummary(null);
+    const { phase, elapsed, activeDurations: currDur, soundStyle: currSound } = timerRef.current;
+    const remaining = Math.max(0.2, currDur[phase] - elapsed);
+    soundEngine.playPhaseCue(currSound, phase, remaining);
+    setIsRunning(true);
+  }, [isRunning]);
+
+  // Keyboard shortcut: Space to play/pause, R to reset
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable;
+      if (isInput) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handleToggleRun();
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        setSessionSummary(null);
+        resetSession();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleToggleRun, resetSession]);
+
+  // High-precision rAF breathing loop
+  useEffect(() => {
+    if (!isRunning) return;
+
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+
+      const state = timerRef.current;
+      state.elapsed += dt;
+      state.totalSeconds += dt;
+
+      let phaseDur = state.activeDurations[state.phase];
+
+      if (state.elapsed >= phaseDur) {
+        const overflow = state.elapsed - phaseDur;
+        const { phase: nextPhase, wrappedCycle } = getNextNonZeroPhase(
+          state.phase,
+          state.activeDurations
+        );
+
+        if (wrappedCycle) {
+          const completed = state.cyclesCompleted + 1;
+          state.cyclesCompleted = completed;
+          setCyclesCompleted(completed);
+
+          // Progressive +1s on inhale and exhale per completed cycle
+          let nextDurations = state.activeDurations;
+          if (state.progressiveStep) {
+            nextDurations = {
+              ...state.activeDurations,
+              inhale: Math.min(MAX_PROGRESSIVE_SECONDS, state.activeDurations.inhale + 1),
+              exhale: Math.min(MAX_PROGRESSIVE_SECONDS, state.activeDurations.exhale + 1),
+            };
+            state.activeDurations = nextDurations;
+            setActiveDurations(nextDurations);
+          }
+
+          const firstPhase = getNextNonZeroPhase(null, nextDurations).phase;
+          state.phase = firstPhase;
+          state.elapsed = Math.min(overflow, nextDurations[firstPhase] * 0.5);
+
+          const shouldVoiceCheckIn = state.checkInEvery5 && completed % 5 === 0;
+          if (shouldVoiceCheckIn) {
+            // Keep breathing running continuously while voice asks the question
+            soundEngine.playPhaseCue(
+              state.soundStyle,
+              firstPhase,
+              nextDurations[firstPhase],
+              0.3
+            );
+            setCheckInCycle(completed);
+            soundEngine.speakCheckIn(completed);
+          } else {
+            soundEngine.playPhaseCue(state.soundStyle, firstPhase, nextDurations[firstPhase]);
+          }
+        } else {
+          state.phase = nextPhase;
+          state.elapsed = Math.min(overflow, state.activeDurations[nextPhase] * 0.5);
+          soundEngine.playPhaseCue(
+            state.soundStyle,
+            nextPhase,
+            state.activeDurations[nextPhase]
+          );
+        }
+      }
+
+      setCurrentPhase(state.phase);
+      setPhaseElapsed(state.elapsed);
+      setTotalSeconds(state.totalSeconds);
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isRunning]);
+
+  const handleSelectPreset = (presetId: PresetId) => {
+    setPreset(presetId);
+    if (presetId === 'custom') return;
+    const found = PRESET_OPTIONS.find((p) => p.id === presetId);
+    if (!found) return;
+    setDraftInputs(durationsToInputs(found.durations));
+    setBaseDurations(found.durations);
+    setSessionSummary(null);
+    resetSession(found.durations);
+  };
+
+  const handleDraftChange = (key: keyof PhaseDurations, rawValue: string) => {
+    setPreset('custom');
+    setDraftInputs((prev) => ({
+      ...prev,
+      [key]: rawValue,
+    }));
+  };
+
+  const handleApplyDurations = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parseField = (raw: string, minVal: number) => {
+      const n = parseInt(raw, 10);
+      if (Number.isNaN(n)) return minVal;
+      return Math.max(minVal, Math.min(60, n));
+    };
+    const sanitized: PhaseDurations = {
+      inhale: parseField(draftInputs.inhale, 1),
+      hold1: parseField(draftInputs.hold1, 0),
+      exhale: parseField(draftInputs.exhale, 1),
+      hold2: parseField(draftInputs.hold2, 0),
+    };
+    setDraftInputs(durationsToInputs(sanitized));
+    setBaseDurations(sanitized);
+    setSessionSummary(null);
+    resetSession(sanitized);
+  };
+
+  const handleSelectSound = (nextSound: SoundStyle) => {
+    soundEngine.unlock();
+    setSoundStyle(nextSound);
+    if (isRunning) {
+      const { phase, elapsed, activeDurations: currDur } = timerRef.current;
+      const remaining = Math.max(0.2, currDur[phase] - elapsed);
+      soundEngine.playPhaseCue(nextSound, phase, remaining);
+    }
+  };
+
+  // Auto-dismiss non-blocking check-in banner after 16 seconds if user keeps breathing hands-free
+  useEffect(() => {
+    if (checkInCycle === null) return;
+    const timer = window.setTimeout(() => {
+      setCheckInCycle(null);
+    }, 16000);
+    return () => window.clearTimeout(timer);
+  }, [checkInCycle]);
+
+  const handleKeepIncreasing = () => {
+    setProgressiveStep(true);
+    timerRef.current.progressiveStep = true;
+    setCheckInCycle(null);
+  };
+
+  const handleKeepSteady = () => {
+    setProgressiveStep(false);
+    timerRef.current.progressiveStep = false;
+    setCheckInCycle(null);
+  };
+
+  const handleStopFromCheckIn = () => {
+    const summary: SessionSummary = {
+      cyclesCompleted: timerRef.current.cyclesCompleted,
+      totalSeconds: timerRef.current.totalSeconds,
+      startInhale: baseDurations.inhale,
+      startExhale: baseDurations.exhale,
+      peakInhale: timerRef.current.activeDurations.inhale,
+      peakExhale: timerRef.current.activeDurations.exhale,
+    };
+    resetSession();
+    setSessionSummary(summary);
+  };
+
+  const currentPhaseDuration = activeDurations[currentPhase];
+  const addedSeconds = activeDurations.inhale - baseDurations.inhale;
+  const nextCheckInCycle = (Math.floor(cyclesCompleted / 5) + 1) * 5;
+
+  return (
+    <div className="min-h-screen bg-[#383836] text-[#F3F2EA] flex flex-col">
+      {/* Minimal Header */}
+      <header className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-2 flex items-center justify-between gap-4">
+        <h1 className="text-lg font-semibold tracking-tight text-[#F3F2EA] whitespace-nowrap">
+          Calma
+        </h1>
+        <p className="text-xs text-[#A8A89F] hidden sm:block">
+          Espacio para iniciar o pausar · R para reiniciar
+        </p>
+      </header>
+
+      {/* Main 2-column stage */}
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-8 lg:gap-12">
+        {/* Left: Breathing Stage */}
+        <section
+          aria-label="Visualizador de respiración"
+          className="flex-1 w-full flex flex-col items-center justify-center lg:pt-4"
+        >
+          <BreathingVisualizer
+            animationStyle={animationStyle}
+            durations={activeDurations}
+            currentPhase={currentPhase}
+            phaseElapsed={phaseElapsed}
+            phaseDuration={currentPhaseDuration}
+            isRunning={isRunning}
+            onToggleRun={handleToggleRun}
+          />
+
+          {/* Primary Play/Pause & Reset controls */}
+          <div className="mt-6 flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleToggleRun}
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-2.5 rounded-xl bg-[#7E9F79] hover:bg-[#8DAE88] text-[#172016] font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A039]"
+            >
+              {isRunning ? (
+                <>
+                  <Pause className="w-4 h-4" />
+                  <span>Pausar</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-4 h-4" />
+                  <span>{cyclesCompleted > 0 || phaseElapsed > 0 ? 'Continuar' : 'Iniciar'}</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSessionSummary(null);
+                resetSession();
+              }}
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl border border-white/15 hover:bg-white/[0.06] text-[#E2E1D5] font-medium text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A039]"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Reiniciar</span>
+            </button>
+          </div>
+
+          {/* Clean unboxed live session metadata */}
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-[#B8B8AF] font-mono-tabular">
+            <span>Ciclo {cyclesCompleted + 1}</span>
+            <span aria-hidden="true" className="text-[#787870]">·</span>
+            <span>
+              Inhala {activeDurations.inhale}s
+              {addedSeconds > 0 ? ` (+${addedSeconds}s)` : ''}
+            </span>
+            <span aria-hidden="true" className="text-[#787870]">·</span>
+            <span>Exhala {activeDurations.exhale}s</span>
+            <span aria-hidden="true" className="text-[#787870]">·</span>
+            <span>Tiempo {formatDuration(totalSeconds)}</span>
+            {checkInEvery5 && (
+              <>
+                <span aria-hidden="true" className="text-[#787870]">·</span>
+                <span className="text-[#A8A89F]">Aviso voz en ciclo {nextCheckInCycle}</span>
+              </>
+            )}
+          </div>
+
+          {/* Non-blocking check-in banner every 5 cycles while breathing continues */}
+          {checkInCycle !== null && (
+            <CheckInPrompt
+              cyclesCompleted={checkInCycle}
+              currentDurations={activeDurations}
+              progressiveStep={progressiveStep}
+              onKeepIncreasing={handleKeepIncreasing}
+              onKeepSteady={handleKeepSteady}
+              onStopSession={handleStopFromCheckIn}
+              onDismiss={() => setCheckInCycle(null)}
+            />
+          )}
+
+          {/* Calm completion summary after stopping */}
+          {sessionSummary && (
+            <div className="mt-6 w-full max-w-md bg-[#2E2E2C] border border-white/10 rounded-xl px-5 py-4 flex items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <p className="text-sm font-semibold text-[#F3F2EA]">
+                  Sesión completada · {sessionSummary.cyclesCompleted} ciclos
+                </p>
+                <p className="text-xs text-[#B8B8AF] font-mono-tabular">
+                  Duración {formatDuration(sessionSummary.totalSeconds)} · Rango inhala{' '}
+                  {sessionSummary.startInhale}s → {sessionSummary.peakInhale}s
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSessionSummary(null)}
+                className="text-xs text-[#A8A89F] hover:text-[#F3F2EA] px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
+              >
+                Cerrar
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* Right: Configuration Panel */}
+        <ControlPanel
+          preset={preset}
+          draftInputs={draftInputs}
+          baseDurations={baseDurations}
+          activeDurations={activeDurations}
+          progressiveStep={progressiveStep}
+          checkInEvery5={checkInEvery5}
+          animationStyle={animationStyle}
+          soundStyle={soundStyle}
+          hasPendingChanges={hasPendingChanges}
+          onSelectPreset={handleSelectPreset}
+          onDraftChange={handleDraftChange}
+          onApplyDurations={handleApplyDurations}
+          onToggleProgressive={() => setProgressiveStep((prev) => !prev)}
+          onToggleCheckIn={() => setCheckInEvery5((prev) => !prev)}
+          onSelectAnimation={setAnimationStyle}
+          onSelectSound={handleSelectSound}
+          onTestVoice={() => soundEngine.testVoice()}
+        />
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,89 @@
+export type PhaseKey = 'inhale' | 'hold1' | 'exhale' | 'hold2';
+
+export interface PhaseDurations {
+  inhale: number;
+  hold1: number;
+  exhale: number;
+  hold2: number;
+}
+
+export type PresetId = '4-8' | '8-8-8' | '9-9-9' | '5-5-7' | '4-7-8' | 'custom';
+
+export type AnimationStyle =
+  | 'default'
+  | 'circles3'
+  | 'circles5'
+  | 'yinyang'
+  | 'triangles4'
+  | 'waterbowl'
+  | 'counter';
+
+export type SoundStyle = 'none' | 'beeps' | 'bell' | 'chime' | 'glide';
+
+export interface PresetOption {
+  id: Exclude<PresetId, 'custom'>;
+  label: string;
+  durations: PhaseDurations;
+}
+
+export const PRESET_OPTIONS: PresetOption[] = [
+  {
+    id: '4-8',
+    label: '4-8',
+    durations: { inhale: 4, hold1: 0, exhale: 8, hold2: 0 },
+  },
+  {
+    id: '8-8-8',
+    label: '8-8-8',
+    durations: { inhale: 8, hold1: 8, exhale: 8, hold2: 0 },
+  },
+  {
+    id: '9-9-9',
+    label: '9-9-9',
+    durations: { inhale: 9, hold1: 9, exhale: 9, hold2: 0 },
+  },
+  {
+    id: '5-5-7',
+    label: '5-5-7',
+    durations: { inhale: 5, hold1: 5, exhale: 7, hold2: 0 },
+  },
+  {
+    id: '4-7-8',
+    label: '4-7-8',
+    durations: { inhale: 4, hold1: 7, exhale: 8, hold2: 0 },
+  },
+];
+
+export const ANIMATION_OPTIONS: { id: AnimationStyle; label: string }[] = [
+  { id: 'default', label: 'Anillo' },
+  { id: 'circles3', label: '3 Círculos' },
+  { id: 'circles5', label: '5 Círculos' },
+  { id: 'yinyang', label: 'Yin Yang' },
+  { id: 'triangles4', label: '4 Triángulos' },
+  { id: 'waterbowl', label: 'Cuenco de Agua' },
+  { id: 'counter', label: 'Contador' },
+];
+
+export const SOUND_OPTIONS: { id: SoundStyle; label: string }[] = [
+  { id: 'none', label: 'Sin sonido' },
+  { id: 'beeps', label: 'Tonos' },
+  { id: 'bell', label: 'Campana' },
+  { id: 'chime', label: 'Carrillón' },
+  { id: 'glide', label: 'Deslizamiento' },
+];
+
+export const PHASE_LABELS: Record<PhaseKey, string> = {
+  inhale: 'inhala',
+  hold1: 'mantén',
+  exhale: 'exhala',
+  hold2: 'mantén',
+};
+
+export interface SessionSummary {
+  cyclesCompleted: number;
+  totalSeconds: number;
+  startInhale: number;
+  startExhale: number;
+  peakInhale: number;
+  peakExhale: number;
+}

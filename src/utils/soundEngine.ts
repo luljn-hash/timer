@@ -169,7 +169,8 @@ class SoundEngine {
 
   public testPhaseSound(sound: SoundStyle, phase: PhaseKey) {
     this.unlock();
-    const previewDuration = sound === 'tibetan_bell' ? 4.2 : 1.8;
+    const previewDuration =
+      sound === 'tibetan_bell' ? 4.2 : sound === 'continuous_beep' ? 2.6 : 1.8;
     this.playPhaseCue(sound, phase, previewDuration, 1);
   }
 
@@ -443,14 +444,25 @@ class SoundEngine {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(freqMap[phase], now);
 
-    const sustainGain = 0.08 * scale;
-    const fadeInEnd = now + Math.min(0.04, safeDur * 0.2);
-    const fadeOutStart = Math.max(fadeInEnd, now + safeDur - 0.06);
+    const peakGain = 0.1 * scale;
+    const interval = 1.0;
+    const maxPulses = 180;
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(sustainGain, fadeInEnd);
-    gain.gain.setValueAtTime(sustainGain, fadeOutStart);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
+
+    for (let i = 0; i < maxPulses; i++) {
+      const offset = i * interval;
+      if (offset >= safeDur - 0.06) break;
+
+      const pulseStart = now + offset;
+      const pulseDur = Math.min(0.16, safeDur - offset - 0.02);
+      if (pulseDur <= 0.05) break;
+
+      gain.gain.setValueAtTime(0.0001, pulseStart);
+      gain.gain.linearRampToValueAtTime(peakGain, pulseStart + 0.02);
+      gain.gain.setValueAtTime(peakGain, pulseStart + pulseDur - 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, pulseStart + pulseDur);
+    }
 
     osc.connect(gain);
     gain.connect(ctx.destination);

@@ -14,7 +14,7 @@ export type PhaseSounds = Record<PhaseKey, SoundStyle>;
 export const DEFAULT_PHASE_SOUNDS: PhaseSounds = {
   inhale: 'glide',
   hold1: 'glide',
-  exhale: 'glide',
+  exhale: 'continuous_beep',
   hold2: 'glide',
 };
 
@@ -117,7 +117,7 @@ export type VoicePrompts = Record<VoicePromptKey, VoicePromptConfig>;
 export const DEFAULT_VOICE_PROMPTS: VoicePrompts = {
   inhale: {
     enabled: true,
-    text: 'Inhala... lentamente... Inhala... lentamente...',
+    text: 'inhala que se escuche // forma al límite // varias veces',
     lang: 'es',
   },
   hold1: {
@@ -127,7 +127,7 @@ export const DEFAULT_VOICE_PROMPTS: VoicePrompts = {
   },
   exhale: {
     enabled: true,
-    text: 'exhala... exhala bien... exhala mejor...',
+    text: 'exhale making a big sound // form first // die a little',
     lang: 'en',
   },
   hold2: {

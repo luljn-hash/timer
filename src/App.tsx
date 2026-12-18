@@ -3,6 +3,7 @@ import { Lock, Minus, Pause, Play, Plus, RotateCcw, TrendingDown, TrendingUp } f
 import { BreathingVisualizer } from './components/BreathingVisualizer';
 import { CheckInPrompt } from './components/CheckInPrompt';
 import { ControlPanel } from './components/ControlPanel';
+import { FloatingControl } from './components/FloatingControl';
 import {
   AnimationStyle,
   DEFAULT_PHASE_SOUNDS,
@@ -21,15 +22,15 @@ import {
 } from './types/breathing';
 import { soundEngine } from './utils/soundEngine';
 
-const STORAGE_KEY = 'calma_breathing_prefs_v4';
-const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v3';
+const STORAGE_KEY = 'calma_breathing_prefs_v5';
+const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v4';
 const PHASE_SEQUENCE: PhaseKey[] = ['inhale', 'hold1', 'exhale', 'hold2'];
 const MAX_PROGRESSIVE_SECONDS = 120;
 
 const DEFAULT_DURATIONS: PhaseDurations = {
-  inhale: 4,
+  inhale: 20,
   hold1: 4,
-  exhale: 4,
+  exhale: 20,
   hold2: 4,
 };
 
@@ -87,18 +88,20 @@ function isValidSound(val: unknown): val is SoundStyle {
   return typeof val === 'string' && VALID_SOUNDS.includes(val as SoundStyle);
 }
 
-function cloneDefaultPhaseSounds(singleFallback: SoundStyle = 'glide'): PhaseSounds {
-  const safe = isValidSound(singleFallback) ? singleFallback : 'glide';
-  return {
-    inhale: safe,
-    hold1: safe,
-    exhale: safe,
-    hold2: safe,
-  };
+function cloneDefaultPhaseSounds(singleFallback?: SoundStyle): PhaseSounds {
+  if (singleFallback && isValidSound(singleFallback)) {
+    return {
+      inhale: singleFallback,
+      hold1: singleFallback,
+      exhale: singleFallback,
+      hold2: singleFallback,
+    };
+  }
+  return { ...DEFAULT_PHASE_SOUNDS };
 }
 
 function sanitizePhaseSounds(raw?: Partial<PhaseSounds>, fallbackSingle?: SoundStyle): PhaseSounds {
-  const base = cloneDefaultPhaseSounds(fallbackSingle ?? DEFAULT_PHASE_SOUNDS.inhale);
+  const base = cloneDefaultPhaseSounds(fallbackSingle);
   if (!raw) return base;
   return {
     inhale: isValidSound(raw.inhale) ? raw.inhale : base.inhale,
@@ -143,17 +146,20 @@ function loadPrefs(): StoredPrefs {
       };
     }
 
-    // Migrate v3 preferences cleanly, expanding single soundStyle into per-phase sounds
+    // Migrate v4 preferences while applying the new requested defaults (20s/20s, sounds, inhale/exhale texts)
     const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw) as Partial<StoredPrefs>;
+      const migratedPrompts = sanitizePrompts(legacy.voicePrompts);
+      migratedPrompts.inhale = { ...DEFAULT_VOICE_PROMPTS.inhale };
+      migratedPrompts.exhale = { ...DEFAULT_VOICE_PROMPTS.exhale };
       return {
-        preset: legacy.preset ?? 'custom',
-        baseDurations: sanitizeBaseDurations(legacy.baseDurations),
+        preset: 'custom',
+        baseDurations: DEFAULT_DURATIONS,
         progressionMode: resolveModeFromParsed(legacy),
-        voicePrompts: sanitizePrompts(legacy.voicePrompts),
+        voicePrompts: migratedPrompts,
         animationStyle: legacy.animationStyle ?? 'default',
-        phaseSounds: sanitizePhaseSounds(undefined, legacy.soundStyle),
+        phaseSounds: cloneDefaultPhaseSounds(),
       };
     }
   } catch {
@@ -711,7 +717,7 @@ export default function App() {
       </header>
 
       {/* Main 2-column stage */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-8 lg:gap-12">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 lg:pt-8 lg:pb-24 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-8 lg:gap-12">
         {/* Left: Breathing Stage */}
         <section
           aria-label="Visualizador de respiración"
@@ -917,6 +923,14 @@ export default function App() {
           onTestPhaseSound={(sound, phase) => soundEngine.testPhaseSound(sound, phase)}
         />
       </main>
+
+      <FloatingControl
+        currentPhase={currentPhase}
+        phaseElapsed={phaseElapsed}
+        phaseDuration={currentPhaseDuration}
+        isRunning={isRunning}
+        onToggleRun={handleToggleRun}
+      />
     </div>
   );
 }

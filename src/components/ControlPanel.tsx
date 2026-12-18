@@ -49,7 +49,7 @@ const VOICE_MOMENTS: {
   {
     key: 'inhale',
     label: 'Al inhalar',
-    placeholder: 'Inhala... lentamente... Inhala... lentamente...',
+    placeholder: 'inhala que se escuche // forma al límite // varias veces',
   },
   {
     key: 'hold1',
@@ -59,7 +59,7 @@ const VOICE_MOMENTS: {
   {
     key: 'exhale',
     label: 'Al exhalar',
-    placeholder: 'exhala... exhala bien... exhala mejor...',
+    placeholder: 'exhale making a big sound // form first // die a little',
   },
   {
     key: 'hold2',

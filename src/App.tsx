@@ -5,10 +5,12 @@ import { CheckInPrompt } from './components/CheckInPrompt';
 import { ControlPanel } from './components/ControlPanel';
 import {
   AnimationStyle,
+  DEFAULT_PHASE_SOUNDS,
   DEFAULT_VOICE_PROMPTS,
   PRESET_OPTIONS,
   PhaseDurations,
   PhaseKey,
+  PhaseSounds,
   PresetId,
   ProgressionMode,
   SessionSummary,
@@ -18,8 +20,8 @@ import {
 } from './types/breathing';
 import { soundEngine } from './utils/soundEngine';
 
-const STORAGE_KEY = 'calma_breathing_prefs_v3';
-const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v2';
+const STORAGE_KEY = 'calma_breathing_prefs_v4';
+const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v3';
 const PHASE_SEQUENCE: PhaseKey[] = ['inhale', 'hold1', 'exhale', 'hold2'];
 const MAX_PROGRESSIVE_SECONDS = 120;
 
@@ -37,7 +39,8 @@ interface StoredPrefs {
   progressiveStep?: boolean;
   voicePrompts: VoicePrompts;
   animationStyle: AnimationStyle;
-  soundStyle: SoundStyle;
+  phaseSounds: PhaseSounds;
+  soundStyle?: SoundStyle;
 }
 
 function cloneDefaultPrompts(): VoicePrompts {
@@ -67,45 +70,79 @@ function sanitizePrompts(raw?: Partial<VoicePrompts>): VoicePrompts {
   return result;
 }
 
+const VALID_SOUNDS: SoundStyle[] = ['none', 'beeps', 'bell', 'chime', 'glide'];
+
+function isValidSound(val: unknown): val is SoundStyle {
+  return typeof val === 'string' && VALID_SOUNDS.includes(val as SoundStyle);
+}
+
+function cloneDefaultPhaseSounds(singleFallback: SoundStyle = 'glide'): PhaseSounds {
+  const safe = isValidSound(singleFallback) ? singleFallback : 'glide';
+  return {
+    inhale: safe,
+    hold1: safe,
+    exhale: safe,
+    hold2: safe,
+  };
+}
+
+function sanitizePhaseSounds(raw?: Partial<PhaseSounds>, fallbackSingle?: SoundStyle): PhaseSounds {
+  const base = cloneDefaultPhaseSounds(fallbackSingle ?? DEFAULT_PHASE_SOUNDS.inhale);
+  if (!raw) return base;
+  return {
+    inhale: isValidSound(raw.inhale) ? raw.inhale : base.inhale,
+    hold1: isValidSound(raw.hold1) ? raw.hold1 : base.hold1,
+    exhale: isValidSound(raw.exhale) ? raw.exhale : base.exhale,
+    hold2: isValidSound(raw.hold2) ? raw.hold2 : base.hold2,
+  };
+}
+
+function resolveModeFromParsed(parsed: Partial<StoredPrefs>): ProgressionMode {
+  if (
+    parsed.progressionMode === 'up' ||
+    parsed.progressionMode === 'steady' ||
+    parsed.progressionMode === 'down'
+  ) {
+    return parsed.progressionMode;
+  }
+  return parsed.progressiveStep === false ? 'steady' : 'up';
+}
+
+function sanitizeBaseDurations(raw?: Partial<PhaseDurations>): PhaseDurations {
+  return {
+    inhale: Math.max(1, Math.min(120, Number(raw?.inhale) || 4)),
+    hold1: Math.max(0, Math.min(120, Number(raw?.hold1) ?? 4)),
+    exhale: Math.max(1, Math.min(120, Number(raw?.exhale) || 4)),
+    hold2: Math.max(0, Math.min(120, Number(raw?.hold2) ?? 4)),
+  };
+}
+
 function loadPrefs(): StoredPrefs {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<StoredPrefs>;
-      const resolvedMode: ProgressionMode =
-        parsed.progressionMode === 'up' ||
-        parsed.progressionMode === 'steady' ||
-        parsed.progressionMode === 'down'
-          ? parsed.progressionMode
-          : parsed.progressiveStep === false
-            ? 'steady'
-            : 'up';
       return {
         preset: parsed.preset ?? 'custom',
-        baseDurations: {
-          inhale: Math.max(1, Math.min(120, Number(parsed.baseDurations?.inhale) || 4)),
-          hold1: Math.max(0, Math.min(120, Number(parsed.baseDurations?.hold1) ?? 4)),
-          exhale: Math.max(1, Math.min(120, Number(parsed.baseDurations?.exhale) || 4)),
-          hold2: Math.max(0, Math.min(120, Number(parsed.baseDurations?.hold2) ?? 4)),
-        },
-        progressionMode: resolvedMode,
+        baseDurations: sanitizeBaseDurations(parsed.baseDurations),
+        progressionMode: resolveModeFromParsed(parsed),
         voicePrompts: sanitizePrompts(parsed.voicePrompts),
         animationStyle: parsed.animationStyle ?? 'default',
-        soundStyle: parsed.soundStyle ?? 'glide',
+        phaseSounds: sanitizePhaseSounds(parsed.phaseSounds, parsed.soundStyle),
       };
     }
 
-    // Preserve visual animation and sound style from v2 while applying new 4s holds and voice defaults
+    // Migrate v3 preferences cleanly, expanding single soundStyle into per-phase sounds
     const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw) as Partial<StoredPrefs>;
       return {
-        preset: 'custom',
-        baseDurations: DEFAULT_DURATIONS,
-        progressionMode: legacy.progressiveStep === false ? 'steady' : 'up',
-        voicePrompts: cloneDefaultPrompts(),
+        preset: legacy.preset ?? 'custom',
+        baseDurations: sanitizeBaseDurations(legacy.baseDurations),
+        progressionMode: resolveModeFromParsed(legacy),
+        voicePrompts: sanitizePrompts(legacy.voicePrompts),
         animationStyle: legacy.animationStyle ?? 'default',
-        soundStyle: legacy.soundStyle ?? 'glide',
+        phaseSounds: sanitizePhaseSounds(undefined, legacy.soundStyle),
       };
     }
   } catch {
@@ -118,7 +155,7 @@ function loadPrefs(): StoredPrefs {
     progressionMode: 'up',
     voicePrompts: cloneDefaultPrompts(),
     animationStyle: 'default',
-    soundStyle: 'glide',
+    phaseSounds: cloneDefaultPhaseSounds(),
   };
 }
 
@@ -173,7 +210,7 @@ export default function App() {
   );
   const [voicePrompts, setVoicePrompts] = useState<VoicePrompts>(initial.voicePrompts);
   const [animationStyle, setAnimationStyle] = useState<AnimationStyle>(initial.animationStyle);
-  const [soundStyle, setSoundStyle] = useState<SoundStyle>(initial.soundStyle);
+  const [phaseSounds, setPhaseSounds] = useState<PhaseSounds>(initial.phaseSounds);
 
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [currentPhase, setCurrentPhase] = useState<PhaseKey>('inhale');
@@ -191,7 +228,7 @@ export default function App() {
     activeDurations: initial.baseDurations,
     progressionMode: initial.progressionMode,
     voicePrompts: initial.voicePrompts,
-    soundStyle: initial.soundStyle,
+    phaseSounds: initial.phaseSounds,
   });
 
   useEffect(() => {
@@ -203,8 +240,8 @@ export default function App() {
   }, [voicePrompts]);
 
   useEffect(() => {
-    timerRef.current.soundStyle = soundStyle;
-  }, [soundStyle]);
+    timerRef.current.phaseSounds = phaseSounds;
+  }, [phaseSounds]);
 
   useEffect(() => {
     try {
@@ -214,13 +251,13 @@ export default function App() {
         progressionMode,
         voicePrompts,
         animationStyle,
-        soundStyle,
+        phaseSounds,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
     } catch {
       // Ignore storage quota errors
     }
-  }, [preset, baseDurations, progressionMode, voicePrompts, animationStyle, soundStyle]);
+  }, [preset, baseDurations, progressionMode, voicePrompts, animationStyle, phaseSounds]);
 
   const resetSession = useCallback(
     (nextBase: PhaseDurations = baseDurations) => {
@@ -261,12 +298,12 @@ export default function App() {
       phase,
       elapsed,
       activeDurations: currDur,
-      soundStyle: currSound,
+      phaseSounds: currSounds,
       voicePrompts: currPrompts,
     } = timerRef.current;
     const remaining = Math.max(0.2, currDur[phase] - elapsed);
     const willSpeak = elapsed < 0.5 && currPrompts[phase].enabled && currPrompts[phase].text.trim().length > 0;
-    soundEngine.playPhaseCue(currSound, phase, remaining, willSpeak ? 0.45 : 1);
+    soundEngine.playPhaseCue(currSounds[phase], phase, remaining, willSpeak ? 0.45 : 1);
     if (elapsed < 0.5) {
       soundEngine.speakPhase(phase, currPrompts);
     }
@@ -362,7 +399,7 @@ export default function App() {
           if (shouldCheckIn) {
             const spoke = soundEngine.speakCheckIn(completed, state.voicePrompts, firstPhase);
             soundEngine.playPhaseCue(
-              state.soundStyle,
+              state.phaseSounds[firstPhase],
               firstPhase,
               nextDurations[firstPhase],
               spoke ? 0.3 : 1
@@ -371,7 +408,7 @@ export default function App() {
           } else {
             const spoke = soundEngine.speakPhase(firstPhase, state.voicePrompts);
             soundEngine.playPhaseCue(
-              state.soundStyle,
+              state.phaseSounds[firstPhase],
               firstPhase,
               nextDurations[firstPhase],
               spoke ? 0.45 : 1
@@ -382,7 +419,7 @@ export default function App() {
           state.elapsed = overflow;
           const spoke = soundEngine.speakPhase(nextPhase, state.voicePrompts);
           soundEngine.playPhaseCue(
-            state.soundStyle,
+            state.phaseSounds[nextPhase],
             nextPhase,
             state.activeDurations[nextPhase],
             spoke ? 0.45 : 1
@@ -519,11 +556,17 @@ export default function App() {
     setActiveDurations(nextActive);
   };
 
-  const handleSelectSound = (nextSound: SoundStyle) => {
+  const handleSelectPhaseSound = (phase: PhaseKey, nextSound: SoundStyle) => {
     soundEngine.unlock();
-    setSoundStyle(nextSound);
-    if (isRunning) {
-      const { phase, elapsed, activeDurations: currDur } = timerRef.current;
+    const nextSounds: PhaseSounds = {
+      ...timerRef.current.phaseSounds,
+      [phase]: nextSound,
+    };
+    timerRef.current.phaseSounds = nextSounds;
+    setPhaseSounds(nextSounds);
+
+    if (isRunning && timerRef.current.phase === phase) {
+      const { elapsed, activeDurations: currDur } = timerRef.current;
       const remaining = Math.max(0.2, currDur[phase] - elapsed);
       soundEngine.playPhaseCue(nextSound, phase, remaining);
     }
@@ -784,7 +827,7 @@ export default function App() {
           progressionMode={progressionMode}
           voicePrompts={voicePrompts}
           animationStyle={animationStyle}
-          soundStyle={soundStyle}
+          phaseSounds={phaseSounds}
           onSelectPreset={handleSelectPreset}
           onDraftChange={handleDraftChange}
           onCommitDraftField={handleCommitDraftField}
@@ -794,7 +837,8 @@ export default function App() {
           onChangeVoicePromptText={handleChangeVoicePromptText}
           onTestVoicePhrase={(text) => soundEngine.testPhrase(text)}
           onSelectAnimation={setAnimationStyle}
-          onSelectSound={handleSelectSound}
+          onSelectPhaseSound={handleSelectPhaseSound}
+          onTestPhaseSound={(sound, phase) => soundEngine.testPhaseSound(sound, phase)}
         />
       </main>
     </div>

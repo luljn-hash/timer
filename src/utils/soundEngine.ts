@@ -143,6 +143,11 @@ class SoundEngine {
     this.speakText(this.formatCheckInText(cleaned, 5));
   }
 
+  public testPhaseSound(sound: SoundStyle, phase: PhaseKey) {
+    this.unlock();
+    this.playPhaseCue(sound, phase, 1.8, 1);
+  }
+
   public stopActiveGlide() {
     if (!this.activeGlideNodes || !this.ctx) return;
     try {

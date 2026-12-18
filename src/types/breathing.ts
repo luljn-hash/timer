@@ -9,6 +9,15 @@ export interface PhaseDurations {
   hold2: number;
 }
 
+export type PhaseSounds = Record<PhaseKey, SoundStyle>;
+
+export const DEFAULT_PHASE_SOUNDS: PhaseSounds = {
+  inhale: 'glide',
+  hold1: 'glide',
+  exhale: 'glide',
+  hold2: 'glide',
+};
+
 export type PresetId = '4-8' | '8-8-8' | '9-9-9' | '5-5-7' | '4-7-8' | 'custom';
 
 export type AnimationStyle =

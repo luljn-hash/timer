@@ -6,6 +6,7 @@ import {
   PRESET_OPTIONS,
   PhaseDurations,
   PhaseKey,
+  PhaseSounds,
   PresetId,
   ProgressionMode,
   SOUND_OPTIONS,
@@ -22,7 +23,7 @@ interface ControlPanelProps {
   progressionMode: ProgressionMode;
   voicePrompts: VoicePrompts;
   animationStyle: AnimationStyle;
-  soundStyle: SoundStyle;
+  phaseSounds: PhaseSounds;
   onSelectPreset: (presetId: PresetId) => void;
   onDraftChange: (key: keyof PhaseDurations, rawValue: string) => void;
   onCommitDraftField: (key: keyof PhaseDurations) => void;
@@ -32,7 +33,8 @@ interface ControlPanelProps {
   onChangeVoicePromptText: (key: VoicePromptKey, text: string) => void;
   onTestVoicePhrase: (text: string) => void;
   onSelectAnimation: (style: AnimationStyle) => void;
-  onSelectSound: (style: SoundStyle) => void;
+  onSelectPhaseSound: (phase: PhaseKey, style: SoundStyle) => void;
+  onTestPhaseSound: (style: SoundStyle, phase: PhaseKey) => void;
 }
 
 const VOICE_MOMENTS: {
@@ -76,7 +78,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   progressionMode,
   voicePrompts,
   animationStyle,
-  soundStyle,
+  phaseSounds,
   onSelectPreset,
   onDraftChange,
   onCommitDraftField,
@@ -86,7 +88,8 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onChangeVoicePromptText,
   onTestVoicePhrase,
   onSelectAnimation,
-  onSelectSound,
+  onSelectPhaseSound,
+  onTestPhaseSound,
 }) => {
   return (
     <aside className="w-full lg:w-[410px] xl:w-[430px] shrink-0 bg-[#2E2E2C] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-6">
@@ -385,42 +388,56 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
 
       <hr className="border-white/10" />
 
-      {/* Sounds */}
-      <section aria-labelledby="sounds-heading">
+      {/* Per-Phase Sounds */}
+      <section aria-labelledby="sounds-heading" className="space-y-3">
         <h2
           id="sounds-heading"
-          className="text-xs font-medium text-[#A8A89F] tracking-wide mb-2"
+          className="text-xs font-medium text-[#A8A89F] tracking-wide"
         >
-          Sonidos
+          Sonidos por movimiento
         </h2>
-        <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-          {SOUND_OPTIONS.map((opt) => {
-            const selected = soundStyle === opt.id;
+        <div className="grid grid-cols-2 gap-3">
+          {(
+            [
+              { key: 'inhale', label: 'Al inhalar' },
+              { key: 'hold1', label: 'Al mantener' },
+              { key: 'exhale', label: 'Al exhalar' },
+              { key: 'hold2', label: 'Al mantener final' },
+            ] as const
+          ).map(({ key, label }) => {
+            const currentSound = phaseSounds[key];
             return (
-              <label
-                key={opt.id}
-                className="inline-flex items-center gap-2 min-h-[36px] cursor-pointer text-sm text-[#E2E1D5] hover:text-white transition-colors"
-              >
-                <input
-                  type="radio"
-                  name="breathing-sound"
-                  value={opt.id}
-                  checked={selected}
-                  onChange={() => onSelectSound(opt.id)}
-                  className="sr-only"
-                />
-                <span
-                  aria-hidden="true"
-                  className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
-                    selected
-                      ? 'border-[#7E9F79] bg-[#7E9F79]/20'
-                      : 'border-[#8E8E85] bg-transparent'
-                  }`}
+              <div key={key} className="space-y-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <label
+                    htmlFor={`sound-${key}`}
+                    className="text-xs font-medium text-[#C8C7BD] truncate"
+                  >
+                    {label}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => onTestPhaseSound(currentSound, key)}
+                    aria-label={`Probar sonido para ${label}`}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium text-[#B8B8AF] hover:text-[#F3F2EA] hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0"
+                  >
+                    <Volume2 className="w-3 h-3 text-[#7E9F79]" />
+                    <span>Probar</span>
+                  </button>
+                </div>
+                <select
+                  id={`sound-${key}`}
+                  value={currentSound}
+                  onChange={(e) => onSelectPhaseSound(key, e.target.value as SoundStyle)}
+                  className="w-full h-10 px-2.5 rounded-lg bg-[#232321] border border-white/15 text-xs text-[#F3F2EA] focus:border-[#D4A039] focus:outline-none transition-colors cursor-pointer"
                 >
-                  {selected && <span className="w-2 h-2 rounded-full bg-[#7E9F79]" />}
-                </span>
-                <span className="truncate">{opt.label}</span>
-              </label>
+                  {SOUND_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className="bg-[#232321] text-[#F3F2EA]">
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             );
           })}
         </div>

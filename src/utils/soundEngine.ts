@@ -105,13 +105,32 @@ class SoundEngine {
     }
   }
 
-  public speakPhase(phase: PhaseKey, prompts: VoicePrompts): boolean {
+  public getPhaseSegments(phase: PhaseKey, prompts: VoicePrompts): string[] {
     const config = prompts[phase];
-    if (!config.enabled) return false;
-    const text = config.text.trim();
+    if (!config.enabled) return [];
+    const raw = config.text.trim();
+    if (!raw) return [];
+    const parts = raw.split('//').map((p) => p.trim());
+    while (parts.length > 0 && parts[parts.length - 1] === '') {
+      parts.pop();
+    }
+    return parts.some((p) => p.length > 0) ? parts : [];
+  }
+
+  public speakPhaseSegment(
+    phase: PhaseKey,
+    prompts: VoicePrompts,
+    segmentIndex = 0
+  ): boolean {
+    const segments = this.getPhaseSegments(phase, prompts);
+    const text = segments[segmentIndex];
     if (!text) return false;
     this.speakText(text);
     return true;
+  }
+
+  public speakPhase(phase: PhaseKey, prompts: VoicePrompts): boolean {
+    return this.speakPhaseSegment(phase, prompts, 0);
   }
 
   public formatCheckInText(template: string, cyclesCompleted: number): string {
@@ -128,7 +147,8 @@ class SoundEngine {
     const checkInText = prompts.checkIn.enabled
       ? this.formatCheckInText(prompts.checkIn.text, cyclesCompleted)
       : '';
-    const phaseText = prompts[firstPhase].enabled ? prompts[firstPhase].text.trim() : '';
+    const firstSegments = this.getPhaseSegments(firstPhase, prompts);
+    const phaseText = firstSegments[0] ?? '';
 
     const combined = [phaseText, checkInText].filter(Boolean).join('. ');
     if (!combined) return false;
@@ -138,9 +158,13 @@ class SoundEngine {
 
   public testPhrase(text: string) {
     this.unlock();
-    const cleaned = text.trim();
-    if (!cleaned) return;
-    this.speakText(this.formatCheckInText(cleaned, 5));
+    const parts = text
+      .split('//')
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0);
+    if (parts.length === 0) return;
+    const joined = parts.join('. ');
+    this.speakText(this.formatCheckInText(joined, 5));
   }
 
   public testPhaseSound(sound: SoundStyle, phase: PhaseKey) {

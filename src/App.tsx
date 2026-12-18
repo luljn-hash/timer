@@ -234,6 +234,7 @@ export default function App() {
     elapsed: 0,
     cyclesCompleted: 0,
     totalSeconds: 0,
+    lastSpokenSegmentIdx: -1,
     activeDurations: initial.baseDurations,
     progressionMode: initial.progressionMode,
     voicePrompts: initial.voicePrompts,
@@ -285,6 +286,7 @@ export default function App() {
       timerRef.current.elapsed = 0;
       timerRef.current.cyclesCompleted = 0;
       timerRef.current.totalSeconds = 0;
+      timerRef.current.lastSpokenSegmentIdx = -1;
       timerRef.current.activeDurations = nextBase;
     },
     [baseDurations]
@@ -309,12 +311,26 @@ export default function App() {
       activeDurations: currDur,
       phaseSounds: currSounds,
       voicePrompts: currPrompts,
+      lastSpokenSegmentIdx,
     } = timerRef.current;
-    const remaining = Math.max(0.2, currDur[phase] - elapsed);
-    const willSpeak = elapsed < 0.5 && currPrompts[phase].enabled && currPrompts[phase].text.trim().length > 0;
-    soundEngine.playPhaseCue(currSounds[phase], phase, remaining, willSpeak ? 0.45 : 1);
-    if (elapsed < 0.5) {
-      soundEngine.speakPhase(phase, currPrompts);
+    const phaseDur = currDur[phase];
+    const remaining = Math.max(0.2, phaseDur - elapsed);
+    const segments = soundEngine.getPhaseSegments(phase, currPrompts);
+    const segIdx =
+      segments.length > 0 && phaseDur > 0
+        ? Math.min(segments.length - 1, Math.floor((elapsed / phaseDur) * segments.length))
+        : 0;
+    const shouldSpeakNow =
+      segments.length > 0 &&
+      segIdx > lastSpokenSegmentIdx &&
+      Boolean(segments[segIdx]);
+
+    soundEngine.playPhaseCue(currSounds[phase], phase, remaining, shouldSpeakNow ? 0.45 : 1);
+    if (segments.length > 0 && segIdx > lastSpokenSegmentIdx) {
+      timerRef.current.lastSpokenSegmentIdx = segIdx;
+      if (segments[segIdx]) {
+        soundEngine.speakPhaseSegment(phase, currPrompts, segIdx);
+      }
     }
     setIsRunning(true);
   }, [isRunning]);
@@ -403,36 +419,74 @@ export default function App() {
           const firstPhase = getNextNonZeroPhase(null, nextDurations).phase;
           state.phase = firstPhase;
           state.elapsed = overflow;
+          const firstDur = nextDurations[firstPhase];
+          const firstSegments = soundEngine.getPhaseSegments(firstPhase, state.voicePrompts);
+          const firstSegIdx =
+            firstSegments.length > 0 && firstDur > 0
+              ? Math.min(
+                  firstSegments.length - 1,
+                  Math.floor((state.elapsed / firstDur) * firstSegments.length)
+                )
+              : 0;
 
           const shouldCheckIn = state.voicePrompts.checkIn.enabled && completed % 5 === 0;
           if (shouldCheckIn) {
             const spoke = soundEngine.speakCheckIn(completed, state.voicePrompts, firstPhase);
+            state.lastSpokenSegmentIdx = firstSegments.length > 0 ? firstSegIdx : -1;
             soundEngine.playPhaseCue(
               state.phaseSounds[firstPhase],
               firstPhase,
-              nextDurations[firstPhase],
+              firstDur,
               spoke ? 0.3 : 1
             );
             setCheckInCycle(completed);
           } else {
-            const spoke = soundEngine.speakPhase(firstPhase, state.voicePrompts);
+            const spoke = soundEngine.speakPhaseSegment(
+              firstPhase,
+              state.voicePrompts,
+              firstSegIdx
+            );
+            state.lastSpokenSegmentIdx = firstSegments.length > 0 ? firstSegIdx : -1;
             soundEngine.playPhaseCue(
               state.phaseSounds[firstPhase],
               firstPhase,
-              nextDurations[firstPhase],
+              firstDur,
               spoke ? 0.45 : 1
             );
           }
         } else {
           state.phase = nextPhase;
           state.elapsed = overflow;
-          const spoke = soundEngine.speakPhase(nextPhase, state.voicePrompts);
+          const nextDur = state.activeDurations[nextPhase];
+          const nextSegments = soundEngine.getPhaseSegments(nextPhase, state.voicePrompts);
+          const nextSegIdx =
+            nextSegments.length > 0 && nextDur > 0
+              ? Math.min(
+                  nextSegments.length - 1,
+                  Math.floor((state.elapsed / nextDur) * nextSegments.length)
+                )
+              : 0;
+          const spoke = soundEngine.speakPhaseSegment(nextPhase, state.voicePrompts, nextSegIdx);
+          state.lastSpokenSegmentIdx = nextSegments.length > 0 ? nextSegIdx : -1;
           soundEngine.playPhaseCue(
             state.phaseSounds[nextPhase],
             nextPhase,
-            state.activeDurations[nextPhase],
+            nextDur,
             spoke ? 0.45 : 1
           );
+        }
+      }
+
+      const currPhaseDur = state.activeDurations[state.phase];
+      const currSegments = soundEngine.getPhaseSegments(state.phase, state.voicePrompts);
+      if (currSegments.length > 1 && currPhaseDur > 0) {
+        const segIdx = Math.min(
+          currSegments.length - 1,
+          Math.floor((state.elapsed / currPhaseDur) * currSegments.length)
+        );
+        if (segIdx > state.lastSpokenSegmentIdx) {
+          state.lastSpokenSegmentIdx = segIdx;
+          soundEngine.speakPhaseSegment(state.phase, state.voicePrompts, segIdx);
         }
       }
 

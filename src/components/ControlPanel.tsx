@@ -272,17 +272,33 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
 
       {/* Customizable Voice Prompts per moment */}
       <section aria-labelledby="voice-moments-heading" className="space-y-3.5">
-        <h2
-          id="voice-moments-heading"
-          className="text-xs font-medium text-[#A8A89F] tracking-wide"
-        >
-          Guía de voz por momento
-        </h2>
+        <div className="space-y-1">
+          <h2
+            id="voice-moments-heading"
+            className="text-xs font-medium text-[#A8A89F] tracking-wide"
+          >
+            Guía de voz por momento
+          </h2>
+          <p className="text-[11px] text-[#8E8E85] leading-relaxed">
+            Usa <span className="font-mono-tabular text-[#C8C7BD]">//</span> para dividir un
+            movimiento en partes iguales y leer cada frase al iniciar su tramo.
+          </p>
+        </div>
 
         <div className="space-y-3">
           {VOICE_MOMENTS.map((moment) => {
             const cfg = voicePrompts[moment.key];
             const inputId = `voice-text-${moment.key}`;
+            const partCount =
+              moment.key !== 'checkIn'
+                ? (() => {
+                    const parts = cfg.text.split('//').map((p) => p.trim());
+                    while (parts.length > 0 && parts[parts.length - 1] === '') {
+                      parts.pop();
+                    }
+                    return parts.some((p) => p.length > 0) ? parts.length : 0;
+                  })()
+                : 0;
             return (
               <div key={moment.key} className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -310,6 +326,11 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                     >
                       {moment.label}
                     </span>
+                    {partCount > 1 && (
+                      <span className="text-[11px] font-mono-tabular text-[#8E8E85]">
+                        ({partCount} partes)
+                      </span>
+                    )}
                   </label>
 
                   <button

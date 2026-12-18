@@ -181,6 +181,7 @@ export default function App() {
   const resetSession = useCallback(
     (nextBase: PhaseDurations = baseDurations) => {
       soundEngine.stopActiveGlide();
+      soundEngine.stopKeepAlive();
       soundEngine.stopVoice();
       setIsRunning(false);
       setCheckInCycle(null);
@@ -204,12 +205,14 @@ export default function App() {
 
     if (isRunning) {
       soundEngine.stopActiveGlide();
+      soundEngine.stopKeepAlive();
       soundEngine.stopVoice();
       setIsRunning(false);
       return;
     }
 
     setSessionSummary(null);
+    soundEngine.startKeepAlive();
     const { phase, elapsed, activeDurations: currDur, soundStyle: currSound } = timerRef.current;
     const remaining = Math.max(0.2, currDur[phase] - elapsed);
     soundEngine.playPhaseCue(currSound, phase, remaining);
@@ -239,24 +242,34 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleToggleRun, resetSession]);
 
-  // High-precision rAF breathing loop
+  // Background-safe Web Worker + 60fps rAF breathing loop
   useEffect(() => {
-    if (!isRunning) return;
+    if (!isRunning) {
+      soundEngine.stopKeepAlive();
+      return;
+    }
+
+    soundEngine.startKeepAlive();
 
     let rafId = 0;
     let lastTime = performance.now();
+    let worker: Worker | null = null;
+    let workerUrl: string | null = null;
+    let fallbackIntervalId: number | null = null;
 
-    const tick = (now: number) => {
-      const dt = Math.min(0.1, (now - lastTime) / 1000);
+    const advance = (now: number) => {
+      const dt = Math.max(0, (now - lastTime) / 1000);
+      if (dt <= 0) return;
       lastTime = now;
 
       const state = timerRef.current;
       state.elapsed += dt;
       state.totalSeconds += dt;
 
-      let phaseDur = state.activeDurations[state.phase];
-
-      if (state.elapsed >= phaseDur) {
+      let safetySteps = 0;
+      while (state.elapsed >= state.activeDurations[state.phase] && safetySteps < 20) {
+        safetySteps++;
+        const phaseDur = state.activeDurations[state.phase];
         const overflow = state.elapsed - phaseDur;
         const { phase: nextPhase, wrappedCycle } = getNextNonZeroPhase(
           state.phase,
@@ -282,11 +295,10 @@ export default function App() {
 
           const firstPhase = getNextNonZeroPhase(null, nextDurations).phase;
           state.phase = firstPhase;
-          state.elapsed = Math.min(overflow, nextDurations[firstPhase] * 0.5);
+          state.elapsed = overflow;
 
           const shouldVoiceCheckIn = state.checkInEvery5 && completed % 5 === 0;
           if (shouldVoiceCheckIn) {
-            // Keep breathing running continuously while voice asks the question
             soundEngine.playPhaseCue(
               state.soundStyle,
               firstPhase,
@@ -300,7 +312,7 @@ export default function App() {
           }
         } else {
           state.phase = nextPhase;
-          state.elapsed = Math.min(overflow, state.activeDurations[nextPhase] * 0.5);
+          state.elapsed = overflow;
           soundEngine.playPhaseCue(
             state.soundStyle,
             nextPhase,
@@ -312,12 +324,51 @@ export default function App() {
       setCurrentPhase(state.phase);
       setPhaseElapsed(state.elapsed);
       setTotalSeconds(state.totalSeconds);
-
-      rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    // Inline Web Worker keeps ticking reliably even when tab is inactive/hidden
+    try {
+      const workerCode = `
+        let id = setInterval(() => postMessage('tick'), 150);
+        onmessage = (e) => {
+          if (e.data === 'stop') {
+            clearInterval(id);
+            close();
+          }
+        };
+      `;
+      const blob = new Blob([workerCode], { type: 'application/javascript' });
+      workerUrl = URL.createObjectURL(blob);
+      worker = new Worker(workerUrl);
+      worker.onmessage = () => {
+        advance(performance.now());
+      };
+    } catch {
+      fallbackIntervalId = window.setInterval(() => {
+        advance(performance.now());
+      }, 250);
+    }
+
+    // Smooth 60fps UI updates whenever the tab is visible
+    const renderFrame = (now: number) => {
+      advance(now);
+      rafId = requestAnimationFrame(renderFrame);
+    };
+    rafId = requestAnimationFrame(renderFrame);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (worker) {
+        worker.postMessage('stop');
+        worker.terminate();
+      }
+      if (workerUrl) {
+        URL.revokeObjectURL(workerUrl);
+      }
+      if (fallbackIntervalId !== null) {
+        window.clearInterval(fallbackIntervalId);
+      }
+    };
   }, [isRunning]);
 
   const handleSelectPreset = (presetId: PresetId) => {

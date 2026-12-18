@@ -3,6 +3,7 @@ import { PhaseKey, SoundStyle } from '../types/breathing';
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private activeGlideNodes: { osc: OscillatorNode; gain: GainNode } | null = null;
+  private keepAliveNode: { osc: OscillatorNode; gain: GainNode } | null = null;
   private cachedVoice: SpeechSynthesisVoice | null = null;
 
   private ensureContext(): AudioContext | null {
@@ -45,6 +46,36 @@ class SoundEngine {
     }
   }
 
+  public startKeepAlive() {
+    const ctx = this.ensureContext();
+    if (!ctx || this.keepAliveNode) return;
+    try {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(20, ctx.currentTime);
+      gain.gain.setValueAtTime(0.00001, ctx.currentTime);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      this.keepAliveNode = { osc, gain };
+    } catch {
+      // Ignore if AudioContext is not ready
+    }
+  }
+
+  public stopKeepAlive() {
+    if (!this.keepAliveNode) return;
+    try {
+      this.keepAliveNode.osc.stop();
+      this.keepAliveNode.osc.disconnect();
+      this.keepAliveNode.gain.disconnect();
+    } catch {
+      // Ignore cleanup errors
+    }
+    this.keepAliveNode = null;
+  }
+
   public stopVoice() {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
@@ -54,7 +85,9 @@ class SoundEngine {
   public speakText(text: string) {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
-      window.speechSynthesis.cancel();
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
       const utterance = new SpeechSynthesisUtterance(text);
       const voice = this.getSpanishVoice();
       if (voice) {

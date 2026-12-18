@@ -17,6 +17,7 @@ interface ControlPanelProps {
   activeDurations: PhaseDurations;
   progressiveStep: boolean;
   checkInEvery5: boolean;
+  voiceGuidance: boolean;
   animationStyle: AnimationStyle;
   soundStyle: SoundStyle;
   hasPendingChanges: boolean;
@@ -25,6 +26,7 @@ interface ControlPanelProps {
   onApplyDurations: (e: React.FormEvent) => void;
   onToggleProgressive: () => void;
   onToggleCheckIn: () => void;
+  onToggleVoiceGuidance: () => void;
   onSelectAnimation: (style: AnimationStyle) => void;
   onSelectSound: (style: SoundStyle) => void;
   onTestVoice: () => void;
@@ -36,6 +38,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   activeDurations,
   progressiveStep,
   checkInEvery5,
+  voiceGuidance,
   animationStyle,
   soundStyle,
   hasPendingChanges,
@@ -44,6 +47,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onApplyDurations,
   onToggleProgressive,
   onToggleCheckIn,
+  onToggleVoiceGuidance,
   onSelectAnimation,
   onSelectSound,
   onTestVoice,
@@ -275,6 +279,33 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
               </span>
               <span className="block text-xs text-[#A8A89F] mt-0.5 leading-relaxed">
                 Una voz te pregunta cada 5 ciclos si seguimos aumentando o paramos, mientras el ejercicio continúa.
+              </span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-3 p-2.5 -mx-2.5 rounded-xl hover:bg-white/[0.04] transition-colors cursor-pointer">
+            <input
+              type="checkbox"
+              checked={voiceGuidance}
+              onChange={onToggleVoiceGuidance}
+              className="sr-only"
+            />
+            <span
+              aria-hidden="true"
+              className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                voiceGuidance
+                  ? 'bg-[#7E9F79] border-[#7E9F79] text-[#172016]'
+                  : 'bg-transparent border-[#8E8E85] text-transparent'
+              }`}
+            >
+              <Check className="w-3.5 h-3.5 stroke-[2.75]" />
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-medium text-[#F3F2EA] leading-snug">
+                Guiar con voz cada movimiento
+              </span>
+              <span className="block text-xs text-[#A8A89F] mt-0.5 leading-relaxed">
+                Dice «inhala lentamente», «mantén» y «exhala lentamente» al iniciar cada fase.
               </span>
             </span>
           </label>

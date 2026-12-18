@@ -30,6 +30,7 @@ interface StoredPrefs {
   baseDurations: PhaseDurations;
   progressiveStep: boolean;
   checkInEvery5: boolean;
+  voiceGuidance: boolean;
   animationStyle: AnimationStyle;
   soundStyle: SoundStyle;
 }
@@ -43,6 +44,7 @@ function loadPrefs(): StoredPrefs {
         baseDurations: DEFAULT_DURATIONS,
         progressiveStep: true,
         checkInEvery5: true,
+        voiceGuidance: true,
         animationStyle: 'default',
         soundStyle: 'glide',
       };
@@ -58,6 +60,7 @@ function loadPrefs(): StoredPrefs {
       },
       progressiveStep: parsed.progressiveStep ?? true,
       checkInEvery5: parsed.checkInEvery5 ?? true,
+      voiceGuidance: parsed.voiceGuidance ?? true,
       animationStyle: parsed.animationStyle ?? 'default',
       soundStyle: parsed.soundStyle ?? 'glide',
     };
@@ -67,6 +70,7 @@ function loadPrefs(): StoredPrefs {
       baseDurations: DEFAULT_DURATIONS,
       progressiveStep: true,
       checkInEvery5: true,
+      voiceGuidance: true,
       animationStyle: 'default',
       soundStyle: 'glide',
     };
@@ -121,6 +125,7 @@ export default function App() {
 
   const [progressiveStep, setProgressiveStep] = useState<boolean>(initial.progressiveStep);
   const [checkInEvery5, setCheckInEvery5] = useState<boolean>(initial.checkInEvery5);
+  const [voiceGuidance, setVoiceGuidance] = useState<boolean>(initial.voiceGuidance);
   const [animationStyle, setAnimationStyle] = useState<AnimationStyle>(initial.animationStyle);
   const [soundStyle, setSoundStyle] = useState<SoundStyle>(initial.soundStyle);
 
@@ -141,6 +146,7 @@ export default function App() {
     activeDurations: initial.baseDurations,
     progressiveStep: initial.progressiveStep,
     checkInEvery5: initial.checkInEvery5,
+    voiceGuidance: initial.voiceGuidance,
     soundStyle: initial.soundStyle,
   });
 
@@ -153,6 +159,10 @@ export default function App() {
   }, [checkInEvery5]);
 
   useEffect(() => {
+    timerRef.current.voiceGuidance = voiceGuidance;
+  }, [voiceGuidance]);
+
+  useEffect(() => {
     timerRef.current.soundStyle = soundStyle;
   }, [soundStyle]);
 
@@ -163,6 +173,7 @@ export default function App() {
         baseDurations,
         progressiveStep,
         checkInEvery5,
+        voiceGuidance,
         animationStyle,
         soundStyle,
       };
@@ -170,7 +181,7 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [preset, baseDurations, progressiveStep, checkInEvery5, animationStyle, soundStyle]);
+  }, [preset, baseDurations, progressiveStep, checkInEvery5, voiceGuidance, animationStyle, soundStyle]);
 
   const hasPendingChanges =
     draftInputs.inhale !== String(baseDurations.inhale) ||
@@ -213,9 +224,18 @@ export default function App() {
 
     setSessionSummary(null);
     soundEngine.startKeepAlive();
-    const { phase, elapsed, activeDurations: currDur, soundStyle: currSound } = timerRef.current;
+    const {
+      phase,
+      elapsed,
+      activeDurations: currDur,
+      soundStyle: currSound,
+      voiceGuidance: currVoice,
+    } = timerRef.current;
     const remaining = Math.max(0.2, currDur[phase] - elapsed);
-    soundEngine.playPhaseCue(currSound, phase, remaining);
+    soundEngine.playPhaseCue(currSound, phase, remaining, currVoice ? 0.45 : 1);
+    if (currVoice && elapsed < 0.5) {
+      soundEngine.speakPhase(phase);
+    }
     setIsRunning(true);
   }, [isRunning]);
 
@@ -306,9 +326,17 @@ export default function App() {
               0.3
             );
             setCheckInCycle(completed);
-            soundEngine.speakCheckIn(completed);
+            soundEngine.speakCheckIn(completed, state.voiceGuidance);
           } else {
-            soundEngine.playPhaseCue(state.soundStyle, firstPhase, nextDurations[firstPhase]);
+            soundEngine.playPhaseCue(
+              state.soundStyle,
+              firstPhase,
+              nextDurations[firstPhase],
+              state.voiceGuidance ? 0.45 : 1
+            );
+            if (state.voiceGuidance) {
+              soundEngine.speakPhase(firstPhase);
+            }
           }
         } else {
           state.phase = nextPhase;
@@ -316,8 +344,12 @@ export default function App() {
           soundEngine.playPhaseCue(
             state.soundStyle,
             nextPhase,
-            state.activeDurations[nextPhase]
+            state.activeDurations[nextPhase],
+            state.voiceGuidance ? 0.45 : 1
           );
+          if (state.voiceGuidance) {
+            soundEngine.speakPhase(nextPhase);
+          }
         }
       }
 
@@ -583,6 +615,7 @@ export default function App() {
           activeDurations={activeDurations}
           progressiveStep={progressiveStep}
           checkInEvery5={checkInEvery5}
+          voiceGuidance={voiceGuidance}
           animationStyle={animationStyle}
           soundStyle={soundStyle}
           hasPendingChanges={hasPendingChanges}
@@ -591,6 +624,7 @@ export default function App() {
           onApplyDurations={handleApplyDurations}
           onToggleProgressive={() => setProgressiveStep((prev) => !prev)}
           onToggleCheckIn={() => setCheckInEvery5((prev) => !prev)}
+          onToggleVoiceGuidance={() => setVoiceGuidance((prev) => !prev)}
           onSelectAnimation={setAnimationStyle}
           onSelectSound={handleSelectSound}
           onTestVoice={() => soundEngine.testVoice()}

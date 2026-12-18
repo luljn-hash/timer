@@ -105,7 +105,23 @@ class SoundEngine {
     }
   }
 
-  public speakCheckIn(cyclesCompleted: number) {
+  public speakPhase(phase: PhaseKey) {
+    const phraseMap: Record<PhaseKey, string> = {
+      inhale: 'Inhala lentamente',
+      hold1: 'Mantén',
+      exhale: 'Exhala lentamente',
+      hold2: 'Mantén',
+    };
+    this.speakText(phraseMap[phase]);
+  }
+
+  public speakCheckIn(cyclesCompleted: number, alsoSpeakInhale = false) {
+    if (alsoSpeakInhale) {
+      this.speakText(
+        `Inhala lentamente. Llevas ${cyclesCompleted} ciclos, ¿cómo vas? ¿Le seguimos aumentando o paramos?`
+      );
+      return;
+    }
     this.speakText(
       `Llevas ${cyclesCompleted} ciclos. ¿Cómo vas? ¿Le seguimos aumentando o paramos?`
     );
@@ -113,7 +129,9 @@ class SoundEngine {
 
   public testVoice() {
     this.unlock();
-    this.speakText('Llevas 5 ciclos. ¿Cómo vas? ¿Le seguimos aumentando o paramos?');
+    this.speakText(
+      'Inhala lentamente. Exhala lentamente. Llevas 5 ciclos, ¿cómo vas? ¿Le seguimos aumentando o paramos?'
+    );
   }
 
   public stopActiveGlide() {

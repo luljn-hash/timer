@@ -1,5 +1,17 @@
 import { PhaseKey, SoundStyle, VoicePrompts } from '../types/breathing';
 
+export function splitVoiceSegments(rawText: string): string[] {
+  const raw = rawText.trim();
+  if (!raw) return [];
+  const parts = raw
+    .split(/\s*(?:\/{2,}|\/\s+\/|／／+|\\{2,})\s*/)
+    .map((p) => p.trim());
+  while (parts.length > 0 && parts[parts.length - 1] === '') {
+    parts.pop();
+  }
+  return parts.some((p) => p.length > 0) ? parts : [];
+}
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private activeGlideNodes: { osc: OscillatorNode; gain: GainNode } | null = null;
@@ -84,11 +96,16 @@ class SoundEngine {
 
   public speakText(text: string) {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const cleanText = text
+      .replace(/[/\\／]+/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (!cleanText) return;
     try {
       if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
         window.speechSynthesis.cancel();
       }
-      const utterance = new SpeechSynthesisUtterance(text);
+      const utterance = new SpeechSynthesisUtterance(cleanText);
       const voice = this.getSpanishVoice();
       if (voice) {
         utterance.voice = voice;
@@ -108,13 +125,7 @@ class SoundEngine {
   public getPhaseSegments(phase: PhaseKey, prompts: VoicePrompts): string[] {
     const config = prompts[phase];
     if (!config.enabled) return [];
-    const raw = config.text.trim();
-    if (!raw) return [];
-    const parts = raw.split('//').map((p) => p.trim());
-    while (parts.length > 0 && parts[parts.length - 1] === '') {
-      parts.pop();
-    }
-    return parts.some((p) => p.length > 0) ? parts : [];
+    return splitVoiceSegments(config.text);
   }
 
   public speakPhaseSegment(
@@ -158,10 +169,7 @@ class SoundEngine {
 
   public testPhrase(text: string) {
     this.unlock();
-    const parts = text
-      .split('//')
-      .map((p) => p.trim())
-      .filter((p) => p.length > 0);
+    const parts = splitVoiceSegments(text).filter((p) => p.length > 0);
     if (parts.length === 0) return;
     const joined = parts.join('. ');
     this.speakText(this.formatCheckInText(joined, 5));

@@ -14,6 +14,7 @@ import {
   VoicePromptKey,
   VoicePrompts,
 } from '../types/breathing';
+import { splitVoiceSegments } from '../utils/soundEngine';
 
 interface ControlPanelProps {
   preset: PresetId;
@@ -290,15 +291,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
             const cfg = voicePrompts[moment.key];
             const inputId = `voice-text-${moment.key}`;
             const partCount =
-              moment.key !== 'checkIn'
-                ? (() => {
-                    const parts = cfg.text.split('//').map((p) => p.trim());
-                    while (parts.length > 0 && parts[parts.length - 1] === '') {
-                      parts.pop();
-                    }
-                    return parts.some((p) => p.length > 0) ? parts.length : 0;
-                  })()
-                : 0;
+              moment.key !== 'checkIn' ? splitVoiceSegments(cfg.text).length : 0;
             return (
               <div key={moment.key} className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">

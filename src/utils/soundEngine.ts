@@ -145,7 +145,8 @@ class SoundEngine {
 
   public testPhaseSound(sound: SoundStyle, phase: PhaseKey) {
     this.unlock();
-    this.playPhaseCue(sound, phase, 1.8, 1);
+    const previewDuration = sound === 'tibetan_bell' ? 4.2 : 1.8;
+    this.playPhaseCue(sound, phase, previewDuration, 1);
   }
 
   public stopActiveGlide() {
@@ -189,6 +190,20 @@ class SoundEngine {
       return;
     }
 
+    if (sound === 'triple_beep') {
+      const freqMap: Record<PhaseKey, number> = {
+        inhale: 528,
+        hold1: 440,
+        exhale: 396,
+        hold2: 417,
+      };
+      const freq = freqMap[phase];
+      [0, 0.22, 0.44].forEach((offset) => {
+        this.playTone(ctx, freq, now + offset, 0.14, 0.11 * scale, 'sine');
+      });
+      return;
+    }
+
     if (sound === 'bell') {
       const freqMap: Record<PhaseKey, number> = {
         inhale: 432,
@@ -204,6 +219,18 @@ class SoundEngine {
         Math.min(2.2, Math.max(0.8, durationSeconds * 0.7)),
         scale
       );
+      return;
+    }
+
+    if (sound === 'tibetan_bell') {
+      const freqMap: Record<PhaseKey, number> = {
+        inhale: 220,
+        hold1: 261.63,
+        exhale: 174.61,
+        hold2: 196,
+      };
+      const decay = Math.min(7.5, Math.max(3.6, durationSeconds * 1.15));
+      this.playTibetanBell(ctx, freqMap[phase], now, decay, scale);
       return;
     }
 
@@ -278,6 +305,42 @@ class SoundEngine {
 
       osc.start(startTime);
       osc.stop(startTime + decay + 0.03);
+    });
+  }
+
+  private playTibetanBell(
+    ctx: AudioContext,
+    freq: number,
+    startTime: number,
+    decay: number,
+    scale = 1
+  ) {
+    // Deep fundamental + beating harmonic shimmer + metallic bowl overtones
+    const partials = [
+      { ratio: 1, amp: 0.14 * scale, durFactor: 1.0 },
+      { ratio: 1.004, amp: 0.09 * scale, durFactor: 0.96 },
+      { ratio: 2.0, amp: 0.045 * scale, durFactor: 0.75 },
+      { ratio: 2.756, amp: 0.03 * scale, durFactor: 0.58 },
+      { ratio: 5.404, amp: 0.012 * scale, durFactor: 0.35 },
+    ];
+
+    partials.forEach(({ ratio, amp, durFactor }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const partialDecay = Math.max(1.2, decay * durFactor);
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * ratio, startTime);
+
+      gain.gain.setValueAtTime(0.0001, startTime);
+      gain.gain.linearRampToValueAtTime(amp, startTime + 0.045);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + partialDecay);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(startTime);
+      osc.stop(startTime + partialDecay + 0.05);
     });
   }
 

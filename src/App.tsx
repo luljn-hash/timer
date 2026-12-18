@@ -70,7 +70,15 @@ function sanitizePrompts(raw?: Partial<VoicePrompts>): VoicePrompts {
   return result;
 }
 
-const VALID_SOUNDS: SoundStyle[] = ['none', 'beeps', 'bell', 'chime', 'glide'];
+const VALID_SOUNDS: SoundStyle[] = [
+  'none',
+  'beeps',
+  'triple_beep',
+  'bell',
+  'tibetan_bell',
+  'chime',
+  'glide',
+];
 
 function isValidSound(val: unknown): val is SoundStyle {
   return typeof val === 'string' && VALID_SOUNDS.includes(val as SoundStyle);

@@ -29,7 +29,7 @@ export type AnimationStyle =
   | 'waterbowl'
   | 'counter';
 
-export type SoundStyle = 'none' | 'beeps' | 'bell' | 'chime' | 'glide';
+export type SoundStyle = 'none' | 'beeps' | 'triple_beep' | 'bell' | 'tibetan_bell' | 'chime' | 'glide';
 
 export interface PresetOption {
   id: Exclude<PresetId, 'custom'>;
@@ -78,7 +78,9 @@ export const ANIMATION_OPTIONS: { id: AnimationStyle; label: string }[] = [
 export const SOUND_OPTIONS: { id: SoundStyle; label: string }[] = [
   { id: 'none', label: 'Sin sonido' },
   { id: 'beeps', label: 'Tonos' },
+  { id: 'triple_beep', label: 'Triple beep' },
   { id: 'bell', label: 'Campana' },
+  { id: 'tibetan_bell', label: 'Campana tibetana larga' },
   { id: 'chime', label: 'Carrillón' },
   { id: 'glide', label: 'Deslizamiento' },
 ];

@@ -42,22 +42,22 @@ const VOICE_MOMENTS: {
   {
     key: 'inhale',
     label: 'Al inhalar',
-    placeholder: 'Inhala lentamente',
+    placeholder: 'Inhala... lentamente... Inhala... lentamente...',
   },
   {
     key: 'hold1',
     label: 'Al mantener',
-    placeholder: 'Mantén y exhala lentamente cuando lo necesites',
+    placeholder: 'muere un poco...',
   },
   {
     key: 'exhale',
     label: 'Al exhalar',
-    placeholder: 'Exhala lentamente',
+    placeholder: 'exhala... exhala bien... exhala mejor...',
   },
   {
     key: 'hold2',
     label: 'Al mantener final',
-    placeholder: 'Mantén',
+    placeholder: 'forma.',
   },
   {
     key: 'checkIn',

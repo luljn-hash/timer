@@ -100,19 +100,19 @@ export type VoicePrompts = Record<VoicePromptKey, VoicePromptConfig>;
 export const DEFAULT_VOICE_PROMPTS: VoicePrompts = {
   inhale: {
     enabled: true,
-    text: 'Inhala lentamente',
+    text: 'Inhala... lentamente... Inhala... lentamente...',
   },
   hold1: {
     enabled: true,
-    text: 'Mantén y exhala lentamente cuando lo necesites',
+    text: 'muere un poco...',
   },
   exhale: {
-    enabled: false,
-    text: 'Exhala lentamente',
+    enabled: true,
+    text: 'exhala... exhala bien... exhala mejor...',
   },
   hold2: {
-    enabled: false,
-    text: 'Mantén',
+    enabled: true,
+    text: 'forma.',
   },
   checkIn: {
     enabled: true,

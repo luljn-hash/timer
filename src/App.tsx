@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pause, Play, RotateCcw } from 'lucide-react';
+import { Lock, Pause, Play, RotateCcw, TrendingUp } from 'lucide-react';
 import { BreathingVisualizer } from './components/BreathingVisualizer';
 import { CheckInPrompt } from './components/CheckInPrompt';
 import { ControlPanel } from './components/ControlPanel';
@@ -17,16 +17,16 @@ import {
 } from './types/breathing';
 import { soundEngine } from './utils/soundEngine';
 
-const STORAGE_KEY = 'calma_breathing_prefs_v2';
-const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v1';
+const STORAGE_KEY = 'calma_breathing_prefs_v3';
+const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v2';
 const PHASE_SEQUENCE: PhaseKey[] = ['inhale', 'hold1', 'exhale', 'hold2'];
 const MAX_PROGRESSIVE_SECONDS = 120;
 
 const DEFAULT_DURATIONS: PhaseDurations = {
   inhale: 4,
-  hold1: 2,
+  hold1: 4,
   exhale: 4,
-  hold2: 2,
+  hold2: 4,
 };
 
 interface StoredPrefs {
@@ -85,18 +85,13 @@ function loadPrefs(): StoredPrefs {
       };
     }
 
-    // Preserve rhythm/animation/sound from v1 if present while applying new voice defaults
+    // Preserve visual animation and sound style from v2 while applying new 4s holds and voice defaults
     const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw) as Partial<StoredPrefs>;
       return {
-        preset: legacy.preset ?? 'custom',
-        baseDurations: {
-          inhale: Math.max(1, Math.min(60, Number(legacy.baseDurations?.inhale) || 4)),
-          hold1: Math.max(0, Math.min(60, Number(legacy.baseDurations?.hold1) ?? 2)),
-          exhale: Math.max(1, Math.min(60, Number(legacy.baseDurations?.exhale) || 4)),
-          hold2: Math.max(0, Math.min(60, Number(legacy.baseDurations?.hold2) ?? 2)),
-        },
+        preset: 'custom',
+        baseDurations: DEFAULT_DURATIONS,
         progressiveStep: legacy.progressiveStep ?? true,
         voicePrompts: cloneDefaultPrompts(),
         animationStyle: legacy.animationStyle ?? 'default',
@@ -530,6 +525,15 @@ export default function App() {
     setSessionSummary(summary);
   };
 
+  const handleToggleStabilize = () => {
+    setProgressiveStep((prev) => {
+      const next = !prev;
+      timerRef.current.progressiveStep = next;
+      return next;
+    });
+    setCheckInCycle(null);
+  };
+
   const currentPhaseDuration = activeDurations[currentPhase];
   const addedSeconds = activeDurations.inhale - baseDurations.inhale;
   const nextCheckInCycle = (Math.floor(cyclesCompleted / 5) + 1) * 5;
@@ -564,8 +568,8 @@ export default function App() {
             onToggleRun={handleToggleRun}
           />
 
-          {/* Primary Play/Pause & Reset controls */}
-          <div className="mt-6 flex items-center gap-3">
+          {/* Primary Play/Pause, Stabilize, & Reset controls */}
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
               onClick={handleToggleRun}
@@ -580,6 +584,33 @@ export default function App() {
                 <>
                   <Play className="w-4 h-4" />
                   <span>{cyclesCompleted > 0 || phaseElapsed > 0 ? 'Continuar' : 'Iniciar'}</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleStabilize}
+              title={
+                progressiveStep
+                  ? 'Fijar los segundos actuales sin detener la respiración'
+                  : 'Reanudar el aumento de +1s por ciclo sin detener'
+              }
+              className={`inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl border font-medium text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A039] ${
+                progressiveStep
+                  ? 'border-[#D4A039]/50 bg-[#D4A039]/12 hover:bg-[#D4A039]/20 text-[#F3E3BE]'
+                  : 'border-[#7E9F79]/50 bg-[#7E9F79]/15 hover:bg-[#7E9F79]/25 text-[#D8E8D5]'
+              }`}
+            >
+              {progressiveStep ? (
+                <>
+                  <Lock className="w-4 h-4" />
+                  <span>Estabilizar tiempo</span>
+                </>
+              ) : (
+                <>
+                  <TrendingUp className="w-4 h-4" />
+                  <span>Reanudar +1s</span>
                 </>
               )}
             </button>

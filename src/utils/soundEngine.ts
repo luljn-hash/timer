@@ -96,7 +96,7 @@ class SoundEngine {
       } else {
         utterance.lang = 'es-MX';
       }
-      utterance.rate = 0.92;
+      utterance.rate = 0.95;
       utterance.pitch = 1.0;
       utterance.volume = 0.95;
       window.speechSynthesis.speak(utterance);

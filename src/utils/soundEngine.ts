@@ -204,6 +204,11 @@ class SoundEngine {
       return;
     }
 
+    if (sound === 'continuous_beep') {
+      this.startContinuousBeep(ctx, phase, durationSeconds, scale);
+      return;
+    }
+
     if (sound === 'bell') {
       const freqMap: Record<PhaseKey, number> = {
         inhale: 432,
@@ -385,6 +390,45 @@ class SoundEngine {
 
     osc.connect(filter);
     filter.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(now);
+    osc.stop(now + safeDur + 0.04);
+
+    this.activeGlideNodes = { osc, gain };
+  }
+
+  private startContinuousBeep(
+    ctx: AudioContext,
+    phase: PhaseKey,
+    durationSeconds: number,
+    scale = 1
+  ) {
+    const freqMap: Record<PhaseKey, number> = {
+      inhale: 528,
+      hold1: 440,
+      exhale: 396,
+      hold2: 417,
+    };
+
+    const now = ctx.currentTime;
+    const safeDur = Math.max(0.2, durationSeconds);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freqMap[phase], now);
+
+    const sustainGain = 0.08 * scale;
+    const fadeInEnd = now + Math.min(0.04, safeDur * 0.2);
+    const fadeOutStart = Math.max(fadeInEnd, now + safeDur - 0.06);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(sustainGain, fadeInEnd);
+    gain.gain.setValueAtTime(sustainGain, fadeOutStart);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
+
+    osc.connect(gain);
     gain.connect(ctx.destination);
 
     osc.start(now);

@@ -74,6 +74,7 @@ const VALID_SOUNDS: SoundStyle[] = [
   'none',
   'beeps',
   'triple_beep',
+  'continuous_beep',
   'bell',
   'tibetan_bell',
   'chime',

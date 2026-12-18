@@ -8,6 +8,8 @@ import {
   PresetId,
   SOUND_OPTIONS,
   SoundStyle,
+  VoicePromptKey,
+  VoicePrompts,
 } from '../types/breathing';
 
 interface ControlPanelProps {
@@ -16,8 +18,7 @@ interface ControlPanelProps {
   baseDurations: PhaseDurations;
   activeDurations: PhaseDurations;
   progressiveStep: boolean;
-  checkInEvery5: boolean;
-  voiceGuidance: boolean;
+  voicePrompts: VoicePrompts;
   animationStyle: AnimationStyle;
   soundStyle: SoundStyle;
   hasPendingChanges: boolean;
@@ -25,20 +26,53 @@ interface ControlPanelProps {
   onDraftChange: (key: keyof PhaseDurations, rawValue: string) => void;
   onApplyDurations: (e: React.FormEvent) => void;
   onToggleProgressive: () => void;
-  onToggleCheckIn: () => void;
-  onToggleVoiceGuidance: () => void;
+  onToggleVoicePrompt: (key: VoicePromptKey) => void;
+  onChangeVoicePromptText: (key: VoicePromptKey, text: string) => void;
+  onTestVoicePhrase: (text: string) => void;
   onSelectAnimation: (style: AnimationStyle) => void;
   onSelectSound: (style: SoundStyle) => void;
-  onTestVoice: () => void;
 }
+
+const VOICE_MOMENTS: {
+  key: VoicePromptKey;
+  label: string;
+  placeholder: string;
+  hint?: string;
+}[] = [
+  {
+    key: 'inhale',
+    label: 'Al inhalar',
+    placeholder: 'Inhala lentamente',
+  },
+  {
+    key: 'hold1',
+    label: 'Al mantener',
+    placeholder: 'Mantén y exhala lentamente cuando lo necesites',
+  },
+  {
+    key: 'exhale',
+    label: 'Al exhalar',
+    placeholder: 'Exhala lentamente',
+  },
+  {
+    key: 'hold2',
+    label: 'Al mantener final',
+    placeholder: 'Mantén',
+  },
+  {
+    key: 'checkIn',
+    label: 'Cada 5 ciclos (sin parar)',
+    placeholder: 'Llevas {ciclos} ciclos. ¿Cómo vas? ¿Le seguimos aumentando o paramos?',
+    hint: 'Usa {ciclos} para decir el número de ciclos.',
+  },
+];
 
 export const ControlPanel: React.FC<ControlPanelProps> = ({
   preset,
   draftInputs,
   activeDurations,
   progressiveStep,
-  checkInEvery5,
-  voiceGuidance,
+  voicePrompts,
   animationStyle,
   soundStyle,
   hasPendingChanges,
@@ -46,14 +80,14 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onDraftChange,
   onApplyDurations,
   onToggleProgressive,
-  onToggleCheckIn,
-  onToggleVoiceGuidance,
+  onToggleVoicePrompt,
+  onChangeVoicePromptText,
+  onTestVoicePhrase,
   onSelectAnimation,
   onSelectSound,
-  onTestVoice,
 }) => {
   return (
-    <aside className="w-full lg:w-[390px] xl:w-[410px] shrink-0 bg-[#2E2E2C] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-6">
+    <aside className="w-full lg:w-[410px] xl:w-[430px] shrink-0 bg-[#2E2E2C] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-6">
       {/* Presets */}
       <section aria-labelledby="presets-heading">
         <h2
@@ -219,8 +253,8 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
 
       <hr className="border-white/10" />
 
-      {/* Progressive breathing & 5-cycle check-in checkboxes */}
-      <section aria-labelledby="progression-heading" className="space-y-2.5">
+      {/* Progressive breathing */}
+      <section aria-labelledby="progression-heading" className="space-y-2">
         <h2
           id="progression-heading"
           className="text-xs font-medium text-[#A8A89F] tracking-wide"
@@ -254,72 +288,80 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
             </span>
           </span>
         </label>
+      </section>
 
-        <div className="space-y-1.5">
-          <label className="flex items-start gap-3 p-2.5 -mx-2.5 rounded-xl hover:bg-white/[0.04] transition-colors cursor-pointer">
-            <input
-              type="checkbox"
-              checked={checkInEvery5}
-              onChange={onToggleCheckIn}
-              className="sr-only"
-            />
-            <span
-              aria-hidden="true"
-              className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                checkInEvery5
-                  ? 'bg-[#7E9F79] border-[#7E9F79] text-[#172016]'
-                  : 'bg-transparent border-[#8E8E85] text-transparent'
-              }`}
-            >
-              <Check className="w-3.5 h-3.5 stroke-[2.75]" />
-            </span>
-            <span className="flex-1 min-w-0">
-              <span className="block text-sm font-medium text-[#F3F2EA] leading-snug">
-                Preguntar con voz cada 5 ciclos sin parar
-              </span>
-              <span className="block text-xs text-[#A8A89F] mt-0.5 leading-relaxed">
-                Una voz te pregunta cada 5 ciclos si seguimos aumentando o paramos, mientras el ejercicio continúa.
-              </span>
-            </span>
-          </label>
+      <hr className="border-white/10" />
 
-          <label className="flex items-start gap-3 p-2.5 -mx-2.5 rounded-xl hover:bg-white/[0.04] transition-colors cursor-pointer">
-            <input
-              type="checkbox"
-              checked={voiceGuidance}
-              onChange={onToggleVoiceGuidance}
-              className="sr-only"
-            />
-            <span
-              aria-hidden="true"
-              className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                voiceGuidance
-                  ? 'bg-[#7E9F79] border-[#7E9F79] text-[#172016]'
-                  : 'bg-transparent border-[#8E8E85] text-transparent'
-              }`}
-            >
-              <Check className="w-3.5 h-3.5 stroke-[2.75]" />
-            </span>
-            <span className="flex-1 min-w-0">
-              <span className="block text-sm font-medium text-[#F3F2EA] leading-snug">
-                Guiar con voz cada movimiento
-              </span>
-              <span className="block text-xs text-[#A8A89F] mt-0.5 leading-relaxed">
-                Dice «inhala lentamente», «mantén» y «exhala lentamente» al iniciar cada fase.
-              </span>
-            </span>
-          </label>
+      {/* Customizable Voice Prompts per moment */}
+      <section aria-labelledby="voice-moments-heading" className="space-y-3.5">
+        <h2
+          id="voice-moments-heading"
+          className="text-xs font-medium text-[#A8A89F] tracking-wide"
+        >
+          Guía de voz por momento
+        </h2>
 
-          <div className="pl-8">
-            <button
-              type="button"
-              onClick={onTestVoice}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[#C8C7BD] hover:text-[#F3F2EA] bg-white/[0.05] hover:bg-white/[0.1] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Volume2 className="w-3.5 h-3.5 text-[#7E9F79]" />
-              <span>Probar voz</span>
-            </button>
-          </div>
+        <div className="space-y-3">
+          {VOICE_MOMENTS.map((moment) => {
+            const cfg = voicePrompts[moment.key];
+            const inputId = `voice-text-${moment.key}`;
+            return (
+              <div key={moment.key} className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2.5 min-h-[32px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cfg.enabled}
+                      onChange={() => onToggleVoicePrompt(moment.key)}
+                      className="sr-only"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                        cfg.enabled
+                          ? 'bg-[#7E9F79] border-[#7E9F79] text-[#172016]'
+                          : 'bg-transparent border-[#8E8E85] text-transparent'
+                      }`}
+                    >
+                      <Check className="w-3 h-3 stroke-[2.75]" />
+                    </span>
+                    <span
+                      className={`text-xs font-medium transition-colors ${
+                        cfg.enabled ? 'text-[#F3F2EA]' : 'text-[#A8A89F]'
+                      }`}
+                    >
+                      {moment.label}
+                    </span>
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => onTestVoicePhrase(cfg.text)}
+                    aria-label={`Probar voz para ${moment.label}`}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[#B8B8AF] hover:text-[#F3F2EA] hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0"
+                  >
+                    <Volume2 className="w-3 h-3 text-[#7E9F79]" />
+                    <span>Probar</span>
+                  </button>
+                </div>
+
+                <input
+                  id={inputId}
+                  type="text"
+                  value={cfg.text}
+                  placeholder={moment.placeholder}
+                  onChange={(e) => onChangeVoicePromptText(moment.key, e.target.value)}
+                  className={`w-full px-3 py-2 rounded-lg bg-[#232321] border border-white/12 text-xs text-[#F3F2EA] placeholder:text-[#787870] focus:border-[#D4A039] focus:outline-none transition-all ${
+                    cfg.enabled ? 'opacity-100' : 'opacity-55'
+                  }`}
+                />
+
+                {moment.hint && (
+                  <p className="text-[11px] text-[#8E8E85]">{moment.hint}</p>
+                )}
+              </div>
+            );
+          })}
         </div>
       </section>
 

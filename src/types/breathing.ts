@@ -87,3 +87,35 @@ export interface SessionSummary {
   peakInhale: number;
   peakExhale: number;
 }
+
+export type VoicePromptKey = PhaseKey | 'checkIn';
+
+export interface VoicePromptConfig {
+  enabled: boolean;
+  text: string;
+}
+
+export type VoicePrompts = Record<VoicePromptKey, VoicePromptConfig>;
+
+export const DEFAULT_VOICE_PROMPTS: VoicePrompts = {
+  inhale: {
+    enabled: true,
+    text: 'Inhala lentamente',
+  },
+  hold1: {
+    enabled: true,
+    text: 'Mantén y exhala lentamente cuando lo necesites',
+  },
+  exhale: {
+    enabled: false,
+    text: 'Exhala lentamente',
+  },
+  hold2: {
+    enabled: false,
+    text: 'Mantén',
+  },
+  checkIn: {
+    enabled: true,
+    text: 'Llevas {ciclos} ciclos. ¿Cómo vas? ¿Le seguimos aumentando o paramos?',
+  },
+};

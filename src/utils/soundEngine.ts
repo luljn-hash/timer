@@ -1,4 +1,4 @@
-import { PhaseKey, SoundStyle } from '../types/breathing';
+import { PhaseKey, SoundStyle, VoicePrompts } from '../types/breathing';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -105,33 +105,42 @@ class SoundEngine {
     }
   }
 
-  public speakPhase(phase: PhaseKey) {
-    const phraseMap: Record<PhaseKey, string> = {
-      inhale: 'Inhala lentamente',
-      hold1: 'Mantén',
-      exhale: 'Exhala lentamente',
-      hold2: 'Mantén',
-    };
-    this.speakText(phraseMap[phase]);
+  public speakPhase(phase: PhaseKey, prompts: VoicePrompts): boolean {
+    const config = prompts[phase];
+    if (!config.enabled) return false;
+    const text = config.text.trim();
+    if (!text) return false;
+    this.speakText(text);
+    return true;
   }
 
-  public speakCheckIn(cyclesCompleted: number, alsoSpeakInhale = false) {
-    if (alsoSpeakInhale) {
-      this.speakText(
-        `Inhala lentamente. Llevas ${cyclesCompleted} ciclos, ¿cómo vas? ¿Le seguimos aumentando o paramos?`
-      );
-      return;
-    }
-    this.speakText(
-      `Llevas ${cyclesCompleted} ciclos. ¿Cómo vas? ¿Le seguimos aumentando o paramos?`
-    );
+  public formatCheckInText(template: string, cyclesCompleted: number): string {
+    const trimmed = template.trim();
+    if (!trimmed) return '';
+    return trimmed.replace(/\{ciclos\}/gi, String(cyclesCompleted));
   }
 
-  public testVoice() {
+  public speakCheckIn(
+    cyclesCompleted: number,
+    prompts: VoicePrompts,
+    firstPhase: PhaseKey
+  ): boolean {
+    const checkInText = prompts.checkIn.enabled
+      ? this.formatCheckInText(prompts.checkIn.text, cyclesCompleted)
+      : '';
+    const phaseText = prompts[firstPhase].enabled ? prompts[firstPhase].text.trim() : '';
+
+    const combined = [phaseText, checkInText].filter(Boolean).join('. ');
+    if (!combined) return false;
+    this.speakText(combined);
+    return true;
+  }
+
+  public testPhrase(text: string) {
     this.unlock();
-    this.speakText(
-      'Inhala lentamente. Exhala lentamente. Llevas 5 ciclos, ¿cómo vas? ¿Le seguimos aumentando o paramos?'
-    );
+    const cleaned = text.trim();
+    if (!cleaned) return;
+    this.speakText(this.formatCheckInText(cleaned, 5));
   }
 
   public stopActiveGlide() {

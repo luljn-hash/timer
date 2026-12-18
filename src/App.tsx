@@ -5,16 +5,20 @@ import { CheckInPrompt } from './components/CheckInPrompt';
 import { ControlPanel } from './components/ControlPanel';
 import {
   AnimationStyle,
+  DEFAULT_VOICE_PROMPTS,
   PRESET_OPTIONS,
   PhaseDurations,
   PhaseKey,
   PresetId,
   SessionSummary,
   SoundStyle,
+  VoicePromptKey,
+  VoicePrompts,
 } from './types/breathing';
 import { soundEngine } from './utils/soundEngine';
 
-const STORAGE_KEY = 'calma_breathing_prefs_v1';
+const STORAGE_KEY = 'calma_breathing_prefs_v2';
+const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v1';
 const PHASE_SEQUENCE: PhaseKey[] = ['inhale', 'hold1', 'exhale', 'hold2'];
 const MAX_PROGRESSIVE_SECONDS = 120;
 
@@ -29,52 +33,88 @@ interface StoredPrefs {
   preset: PresetId;
   baseDurations: PhaseDurations;
   progressiveStep: boolean;
-  checkInEvery5: boolean;
-  voiceGuidance: boolean;
+  voicePrompts: VoicePrompts;
   animationStyle: AnimationStyle;
   soundStyle: SoundStyle;
+}
+
+function cloneDefaultPrompts(): VoicePrompts {
+  return {
+    inhale: { ...DEFAULT_VOICE_PROMPTS.inhale },
+    hold1: { ...DEFAULT_VOICE_PROMPTS.hold1 },
+    exhale: { ...DEFAULT_VOICE_PROMPTS.exhale },
+    hold2: { ...DEFAULT_VOICE_PROMPTS.hold2 },
+    checkIn: { ...DEFAULT_VOICE_PROMPTS.checkIn },
+  };
+}
+
+function sanitizePrompts(raw?: Partial<VoicePrompts>): VoicePrompts {
+  const defaults = cloneDefaultPrompts();
+  if (!raw) return defaults;
+  const keys: VoicePromptKey[] = ['inhale', 'hold1', 'exhale', 'hold2', 'checkIn'];
+  const result = { ...defaults };
+  for (const k of keys) {
+    const entry = raw[k];
+    if (entry) {
+      result[k] = {
+        enabled: typeof entry.enabled === 'boolean' ? entry.enabled : defaults[k].enabled,
+        text: typeof entry.text === 'string' ? entry.text : defaults[k].text,
+      };
+    }
+  }
+  return result;
 }
 
 function loadPrefs(): StoredPrefs {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<StoredPrefs>;
       return {
-        preset: 'custom',
-        baseDurations: DEFAULT_DURATIONS,
-        progressiveStep: true,
-        checkInEvery5: true,
-        voiceGuidance: true,
-        animationStyle: 'default',
-        soundStyle: 'glide',
+        preset: parsed.preset ?? 'custom',
+        baseDurations: {
+          inhale: Math.max(1, Math.min(60, Number(parsed.baseDurations?.inhale) || 4)),
+          hold1: Math.max(0, Math.min(60, Number(parsed.baseDurations?.hold1) ?? 2)),
+          exhale: Math.max(1, Math.min(60, Number(parsed.baseDurations?.exhale) || 4)),
+          hold2: Math.max(0, Math.min(60, Number(parsed.baseDurations?.hold2) ?? 2)),
+        },
+        progressiveStep: parsed.progressiveStep ?? true,
+        voicePrompts: sanitizePrompts(parsed.voicePrompts),
+        animationStyle: parsed.animationStyle ?? 'default',
+        soundStyle: parsed.soundStyle ?? 'glide',
       };
     }
-    const parsed = JSON.parse(raw) as Partial<StoredPrefs>;
-    return {
-      preset: parsed.preset ?? 'custom',
-      baseDurations: {
-        inhale: Math.max(1, Math.min(60, Number(parsed.baseDurations?.inhale) || 4)),
-        hold1: Math.max(0, Math.min(60, Number(parsed.baseDurations?.hold1) ?? 2)),
-        exhale: Math.max(1, Math.min(60, Number(parsed.baseDurations?.exhale) || 4)),
-        hold2: Math.max(0, Math.min(60, Number(parsed.baseDurations?.hold2) ?? 2)),
-      },
-      progressiveStep: parsed.progressiveStep ?? true,
-      checkInEvery5: parsed.checkInEvery5 ?? true,
-      voiceGuidance: parsed.voiceGuidance ?? true,
-      animationStyle: parsed.animationStyle ?? 'default',
-      soundStyle: parsed.soundStyle ?? 'glide',
-    };
+
+    // Preserve rhythm/animation/sound from v1 if present while applying new voice defaults
+    const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as Partial<StoredPrefs>;
+      return {
+        preset: legacy.preset ?? 'custom',
+        baseDurations: {
+          inhale: Math.max(1, Math.min(60, Number(legacy.baseDurations?.inhale) || 4)),
+          hold1: Math.max(0, Math.min(60, Number(legacy.baseDurations?.hold1) ?? 2)),
+          exhale: Math.max(1, Math.min(60, Number(legacy.baseDurations?.exhale) || 4)),
+          hold2: Math.max(0, Math.min(60, Number(legacy.baseDurations?.hold2) ?? 2)),
+        },
+        progressiveStep: legacy.progressiveStep ?? true,
+        voicePrompts: cloneDefaultPrompts(),
+        animationStyle: legacy.animationStyle ?? 'default',
+        soundStyle: legacy.soundStyle ?? 'glide',
+      };
+    }
   } catch {
-    return {
-      preset: 'custom',
-      baseDurations: DEFAULT_DURATIONS,
-      progressiveStep: true,
-      checkInEvery5: true,
-      voiceGuidance: true,
-      animationStyle: 'default',
-      soundStyle: 'glide',
-    };
+    // Fallback to defaults below
   }
+
+  return {
+    preset: 'custom',
+    baseDurations: DEFAULT_DURATIONS,
+    progressiveStep: true,
+    voicePrompts: cloneDefaultPrompts(),
+    animationStyle: 'default',
+    soundStyle: 'glide',
+  };
 }
 
 function formatDuration(totalSec: number): string {
@@ -124,8 +164,7 @@ export default function App() {
   const [activeDurations, setActiveDurations] = useState<PhaseDurations>(initial.baseDurations);
 
   const [progressiveStep, setProgressiveStep] = useState<boolean>(initial.progressiveStep);
-  const [checkInEvery5, setCheckInEvery5] = useState<boolean>(initial.checkInEvery5);
-  const [voiceGuidance, setVoiceGuidance] = useState<boolean>(initial.voiceGuidance);
+  const [voicePrompts, setVoicePrompts] = useState<VoicePrompts>(initial.voicePrompts);
   const [animationStyle, setAnimationStyle] = useState<AnimationStyle>(initial.animationStyle);
   const [soundStyle, setSoundStyle] = useState<SoundStyle>(initial.soundStyle);
 
@@ -137,7 +176,6 @@ export default function App() {
   const [checkInCycle, setCheckInCycle] = useState<number | null>(null);
   const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null);
 
-  // Refs for accurate 60fps animation loop without stale closures
   const timerRef = useRef({
     phase: 'inhale' as PhaseKey,
     elapsed: 0,
@@ -145,8 +183,7 @@ export default function App() {
     totalSeconds: 0,
     activeDurations: initial.baseDurations,
     progressiveStep: initial.progressiveStep,
-    checkInEvery5: initial.checkInEvery5,
-    voiceGuidance: initial.voiceGuidance,
+    voicePrompts: initial.voicePrompts,
     soundStyle: initial.soundStyle,
   });
 
@@ -155,12 +192,8 @@ export default function App() {
   }, [progressiveStep]);
 
   useEffect(() => {
-    timerRef.current.checkInEvery5 = checkInEvery5;
-  }, [checkInEvery5]);
-
-  useEffect(() => {
-    timerRef.current.voiceGuidance = voiceGuidance;
-  }, [voiceGuidance]);
+    timerRef.current.voicePrompts = voicePrompts;
+  }, [voicePrompts]);
 
   useEffect(() => {
     timerRef.current.soundStyle = soundStyle;
@@ -172,8 +205,7 @@ export default function App() {
         preset,
         baseDurations,
         progressiveStep,
-        checkInEvery5,
-        voiceGuidance,
+        voicePrompts,
         animationStyle,
         soundStyle,
       };
@@ -181,7 +213,7 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [preset, baseDurations, progressiveStep, checkInEvery5, voiceGuidance, animationStyle, soundStyle]);
+  }, [preset, baseDurations, progressiveStep, voicePrompts, animationStyle, soundStyle]);
 
   const hasPendingChanges =
     draftInputs.inhale !== String(baseDurations.inhale) ||
@@ -229,17 +261,18 @@ export default function App() {
       elapsed,
       activeDurations: currDur,
       soundStyle: currSound,
-      voiceGuidance: currVoice,
+      voicePrompts: currPrompts,
     } = timerRef.current;
     const remaining = Math.max(0.2, currDur[phase] - elapsed);
-    soundEngine.playPhaseCue(currSound, phase, remaining, currVoice ? 0.45 : 1);
-    if (currVoice && elapsed < 0.5) {
-      soundEngine.speakPhase(phase);
+    const willSpeak = elapsed < 0.5 && currPrompts[phase].enabled && currPrompts[phase].text.trim().length > 0;
+    soundEngine.playPhaseCue(currSound, phase, remaining, willSpeak ? 0.45 : 1);
+    if (elapsed < 0.5) {
+      soundEngine.speakPhase(phase, currPrompts);
     }
     setIsRunning(true);
   }, [isRunning]);
 
-  // Keyboard shortcut: Space to play/pause, R to reset
+  // Keyboard shortcut: Space to play/pause, R to reset (ignored inside text/number inputs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -301,7 +334,6 @@ export default function App() {
           state.cyclesCompleted = completed;
           setCyclesCompleted(completed);
 
-          // Progressive +1s on inhale and exhale per completed cycle
           let nextDurations = state.activeDurations;
           if (state.progressiveStep) {
             nextDurations = {
@@ -317,39 +349,35 @@ export default function App() {
           state.phase = firstPhase;
           state.elapsed = overflow;
 
-          const shouldVoiceCheckIn = state.checkInEvery5 && completed % 5 === 0;
-          if (shouldVoiceCheckIn) {
+          const shouldCheckIn = state.voicePrompts.checkIn.enabled && completed % 5 === 0;
+          if (shouldCheckIn) {
+            const spoke = soundEngine.speakCheckIn(completed, state.voicePrompts, firstPhase);
             soundEngine.playPhaseCue(
               state.soundStyle,
               firstPhase,
               nextDurations[firstPhase],
-              0.3
+              spoke ? 0.3 : 1
             );
             setCheckInCycle(completed);
-            soundEngine.speakCheckIn(completed, state.voiceGuidance);
           } else {
+            const spoke = soundEngine.speakPhase(firstPhase, state.voicePrompts);
             soundEngine.playPhaseCue(
               state.soundStyle,
               firstPhase,
               nextDurations[firstPhase],
-              state.voiceGuidance ? 0.45 : 1
+              spoke ? 0.45 : 1
             );
-            if (state.voiceGuidance) {
-              soundEngine.speakPhase(firstPhase);
-            }
           }
         } else {
           state.phase = nextPhase;
           state.elapsed = overflow;
+          const spoke = soundEngine.speakPhase(nextPhase, state.voicePrompts);
           soundEngine.playPhaseCue(
             state.soundStyle,
             nextPhase,
             state.activeDurations[nextPhase],
-            state.voiceGuidance ? 0.45 : 1
+            spoke ? 0.45 : 1
           );
-          if (state.voiceGuidance) {
-            soundEngine.speakPhase(nextPhase);
-          }
         }
       }
 
@@ -358,7 +386,6 @@ export default function App() {
       setTotalSeconds(state.totalSeconds);
     };
 
-    // Inline Web Worker keeps ticking reliably even when tab is inactive/hidden
     try {
       const workerCode = `
         let id = setInterval(() => postMessage('tick'), 150);
@@ -381,7 +408,6 @@ export default function App() {
       }, 250);
     }
 
-    // Smooth 60fps UI updates whenever the tab is visible
     const renderFrame = (now: number) => {
       advance(now);
       rafId = requestAnimationFrame(renderFrame);
@@ -451,7 +477,26 @@ export default function App() {
     }
   };
 
-  // Auto-dismiss non-blocking check-in banner after 16 seconds if user keeps breathing hands-free
+  const handleToggleVoicePrompt = (key: VoicePromptKey) => {
+    setVoicePrompts((prev) => ({
+      ...prev,
+      [key]: {
+        ...prev[key],
+        enabled: !prev[key].enabled,
+      },
+    }));
+  };
+
+  const handleChangeVoicePromptText = (key: VoicePromptKey, text: string) => {
+    setVoicePrompts((prev) => ({
+      ...prev,
+      [key]: {
+        ...prev[key],
+        text,
+      },
+    }));
+  };
+
   useEffect(() => {
     if (checkInCycle === null) return;
     const timer = window.setTimeout(() => {
@@ -488,6 +533,7 @@ export default function App() {
   const currentPhaseDuration = activeDurations[currentPhase];
   const addedSeconds = activeDurations.inhale - baseDurations.inhale;
   const nextCheckInCycle = (Math.floor(cyclesCompleted / 5) + 1) * 5;
+  const checkInEvery5 = voicePrompts.checkIn.enabled;
 
   return (
     <div className="min-h-screen bg-[#383836] text-[#F3F2EA] flex flex-col">
@@ -506,7 +552,7 @@ export default function App() {
         {/* Left: Breathing Stage */}
         <section
           aria-label="Visualizador de respiración"
-          className="flex-1 w-full flex flex-col items-center justify-center lg:pt-4"
+          className="flex-1 w-full flex flex-col items-center justify-center lg:pt-4 lg:sticky lg:top-8"
         >
           <BreathingVisualizer
             animationStyle={animationStyle}
@@ -614,8 +660,7 @@ export default function App() {
           baseDurations={baseDurations}
           activeDurations={activeDurations}
           progressiveStep={progressiveStep}
-          checkInEvery5={checkInEvery5}
-          voiceGuidance={voiceGuidance}
+          voicePrompts={voicePrompts}
           animationStyle={animationStyle}
           soundStyle={soundStyle}
           hasPendingChanges={hasPendingChanges}
@@ -623,11 +668,11 @@ export default function App() {
           onDraftChange={handleDraftChange}
           onApplyDurations={handleApplyDurations}
           onToggleProgressive={() => setProgressiveStep((prev) => !prev)}
-          onToggleCheckIn={() => setCheckInEvery5((prev) => !prev)}
-          onToggleVoiceGuidance={() => setVoiceGuidance((prev) => !prev)}
+          onToggleVoicePrompt={handleToggleVoicePrompt}
+          onChangeVoicePromptText={handleChangeVoicePromptText}
+          onTestVoicePhrase={(text) => soundEngine.testPhrase(text)}
           onSelectAnimation={setAnimationStyle}
           onSelectSound={handleSelectSound}
-          onTestVoice={() => soundEngine.testVoice()}
         />
       </main>
     </div>

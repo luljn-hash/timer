@@ -11,11 +11,12 @@ import {
   ProgressionMode,
   SOUND_OPTIONS,
   SoundStyle,
+  SynthBreathIntroConfig,
   VoiceLang,
   VoicePromptKey,
   VoicePrompts,
 } from '../types/breathing';
-import { splitVoiceSegments } from '../utils/soundEngine';
+import { soundEngine, splitVoiceSegments } from '../utils/soundEngine';
 
 interface ControlPanelProps {
   preset: PresetId;
@@ -26,6 +27,7 @@ interface ControlPanelProps {
   voicePrompts: VoicePrompts;
   animationStyle: AnimationStyle;
   phaseSounds: PhaseSounds;
+  synthBreathIntro: SynthBreathIntroConfig;
   onSelectPreset: (presetId: PresetId) => void;
   onDraftChange: (key: keyof PhaseDurations, rawValue: string) => void;
   onCommitDraftField: (key: keyof PhaseDurations) => void;
@@ -38,6 +40,7 @@ interface ControlPanelProps {
   onSelectAnimation: (style: AnimationStyle) => void;
   onSelectPhaseSound: (phase: PhaseKey, style: SoundStyle) => void;
   onTestPhaseSound: (style: SoundStyle, phase: PhaseKey) => void;
+  onToggleSynthBreathIntro: (phase: 'inhale' | 'exhale') => void;
 }
 
 const VOICE_MOMENTS: {
@@ -82,6 +85,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   voicePrompts,
   animationStyle,
   phaseSounds,
+  synthBreathIntro,
   onSelectPreset,
   onDraftChange,
   onCommitDraftField,
@@ -94,6 +98,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onSelectAnimation,
   onSelectPhaseSound,
   onTestPhaseSound,
+  onToggleSynthBreathIntro,
 }) => {
   return (
     <aside className="w-full lg:w-[410px] xl:w-[430px] shrink-0 bg-[#2E2E2C] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-6">
@@ -483,6 +488,70 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
               </div>
             );
           })}
+        </div>
+
+        <div className="pt-3 border-t border-white/10 space-y-2.5">
+          <div className="space-y-0.5">
+            <h3 className="text-xs font-medium text-[#C8C7BD]">
+              Inicio con aire sintetizado (10s)
+            </h3>
+            <p className="text-[11px] text-[#8E8E85]">
+              Se suma al inicio de cada fase elegida junto con tu sonido y voz.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {(
+              [
+                { phase: 'inhale', label: 'Al inhalar', iconColor: 'text-[#7E9F79]' },
+                { phase: 'exhale', label: 'Al exhalar', iconColor: 'text-[#D4A039]' },
+              ] as const
+            ).map(({ phase, label, iconColor }) => {
+              const checked = synthBreathIntro[phase];
+              return (
+                <div
+                  key={phase}
+                  className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#232321] border border-white/10"
+                >
+                  <label className="inline-flex items-center gap-2 cursor-pointer min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => onToggleSynthBreathIntro(phase)}
+                      className="sr-only"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                        checked
+                          ? 'bg-[#7E9F79] border-[#7E9F79] text-[#172016]'
+                          : 'bg-transparent border-[#8E8E85] text-transparent'
+                      }`}
+                    >
+                      <Check className="w-3 h-3 stroke-[2.75]" />
+                    </span>
+                    <span
+                      className={`text-xs font-medium truncate transition-colors ${
+                        checked ? 'text-[#F3F2EA]' : 'text-[#A8A89F]'
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => soundEngine.previewSynthBreath(phase)}
+                    aria-label={`Probar aire sintetizado ${label}`}
+                    className="inline-flex items-center gap-1 px-1.5 py-1 rounded text-[11px] font-medium text-[#B8B8AF] hover:text-[#F3F2EA] hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0"
+                  >
+                    <Volume2 className={`w-3 h-3 ${iconColor}`} />
+                    <span>Probar</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </section>
     </aside>

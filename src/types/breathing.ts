@@ -18,6 +18,16 @@ export const DEFAULT_PHASE_SOUNDS: PhaseSounds = {
   hold2: 'glide',
 };
 
+export interface SynthBreathIntroConfig {
+  inhale: boolean;
+  exhale: boolean;
+}
+
+export const DEFAULT_SYNTH_BREATH_INTRO: SynthBreathIntroConfig = {
+  inhale: false,
+  exhale: false,
+};
+
 export type PresetId = '4-8' | '8-8-8' | '9-9-9' | '5-5-7' | '4-7-8' | 'custom';
 
 export type AnimationStyle =

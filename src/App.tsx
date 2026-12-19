@@ -7,6 +7,7 @@ import { FloatingControl } from './components/FloatingControl';
 import {
   AnimationStyle,
   DEFAULT_PHASE_SOUNDS,
+  DEFAULT_SYNTH_BREATH_INTRO,
   DEFAULT_VOICE_PROMPTS,
   PRESET_OPTIONS,
   PhaseDurations,
@@ -16,6 +17,7 @@ import {
   ProgressionMode,
   SessionSummary,
   SoundStyle,
+  SynthBreathIntroConfig,
   VoiceLang,
   VoicePromptKey,
   VoicePrompts,
@@ -42,6 +44,7 @@ interface StoredPrefs {
   voicePrompts: VoicePrompts;
   animationStyle: AnimationStyle;
   phaseSounds: PhaseSounds;
+  synthBreathIntro?: SynthBreathIntroConfig;
   soundStyle?: SoundStyle;
 }
 
@@ -131,6 +134,15 @@ function sanitizeBaseDurations(raw?: Partial<PhaseDurations>): PhaseDurations {
   };
 }
 
+function sanitizeSynthBreathIntro(
+  raw?: Partial<SynthBreathIntroConfig>
+): SynthBreathIntroConfig {
+  return {
+    inhale: typeof raw?.inhale === 'boolean' ? raw.inhale : DEFAULT_SYNTH_BREATH_INTRO.inhale,
+    exhale: typeof raw?.exhale === 'boolean' ? raw.exhale : DEFAULT_SYNTH_BREATH_INTRO.exhale,
+  };
+}
+
 function loadPrefs(): StoredPrefs {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -143,6 +155,7 @@ function loadPrefs(): StoredPrefs {
         voicePrompts: sanitizePrompts(parsed.voicePrompts),
         animationStyle: parsed.animationStyle ?? 'default',
         phaseSounds: sanitizePhaseSounds(parsed.phaseSounds, parsed.soundStyle),
+        synthBreathIntro: sanitizeSynthBreathIntro(parsed.synthBreathIntro),
       };
     }
 
@@ -160,6 +173,7 @@ function loadPrefs(): StoredPrefs {
         voicePrompts: migratedPrompts,
         animationStyle: legacy.animationStyle ?? 'default',
         phaseSounds: cloneDefaultPhaseSounds(),
+        synthBreathIntro: { ...DEFAULT_SYNTH_BREATH_INTRO },
       };
     }
   } catch {
@@ -173,6 +187,7 @@ function loadPrefs(): StoredPrefs {
     voicePrompts: cloneDefaultPrompts(),
     animationStyle: 'default',
     phaseSounds: cloneDefaultPhaseSounds(),
+    synthBreathIntro: { ...DEFAULT_SYNTH_BREATH_INTRO },
   };
 }
 
@@ -228,6 +243,9 @@ export default function App() {
   const [voicePrompts, setVoicePrompts] = useState<VoicePrompts>(initial.voicePrompts);
   const [animationStyle, setAnimationStyle] = useState<AnimationStyle>(initial.animationStyle);
   const [phaseSounds, setPhaseSounds] = useState<PhaseSounds>(initial.phaseSounds);
+  const [synthBreathIntro, setSynthBreathIntro] = useState<SynthBreathIntroConfig>(
+    () => initial.synthBreathIntro ?? { ...DEFAULT_SYNTH_BREATH_INTRO }
+  );
 
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [currentPhase, setCurrentPhase] = useState<PhaseKey>('inhale');
@@ -247,6 +265,7 @@ export default function App() {
     progressionMode: initial.progressionMode,
     voicePrompts: initial.voicePrompts,
     phaseSounds: initial.phaseSounds,
+    synthBreathIntro: initial.synthBreathIntro ?? { ...DEFAULT_SYNTH_BREATH_INTRO },
   });
 
   useEffect(() => {
@@ -262,6 +281,10 @@ export default function App() {
   }, [phaseSounds]);
 
   useEffect(() => {
+    timerRef.current.synthBreathIntro = synthBreathIntro;
+  }, [synthBreathIntro]);
+
+  useEffect(() => {
     try {
       const prefs: StoredPrefs = {
         preset,
@@ -270,16 +293,26 @@ export default function App() {
         voicePrompts,
         animationStyle,
         phaseSounds,
+        synthBreathIntro,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
     } catch {
       // Ignore storage quota errors
     }
-  }, [preset, baseDurations, progressionMode, voicePrompts, animationStyle, phaseSounds]);
+  }, [
+    preset,
+    baseDurations,
+    progressionMode,
+    voicePrompts,
+    animationStyle,
+    phaseSounds,
+    synthBreathIntro,
+  ]);
 
   const resetSession = useCallback(
     (nextBase: PhaseDurations = baseDurations) => {
       soundEngine.stopActiveGlide();
+      soundEngine.stopSynthBreathIntro();
       soundEngine.stopKeepAlive();
       soundEngine.stopVoice();
       setIsRunning(false);
@@ -305,6 +338,7 @@ export default function App() {
 
     if (isRunning) {
       soundEngine.stopActiveGlide();
+      soundEngine.stopSynthBreathIntro();
       soundEngine.stopKeepAlive();
       soundEngine.stopVoice();
       setIsRunning(false);
@@ -319,6 +353,7 @@ export default function App() {
       activeDurations: currDur,
       phaseSounds: currSounds,
       voicePrompts: currPrompts,
+      synthBreathIntro: currBreathIntro,
       lastSpokenSegmentIdx,
     } = timerRef.current;
     const phaseDur = currDur[phase];
@@ -334,6 +369,12 @@ export default function App() {
       Boolean(segments[segIdx]);
 
     soundEngine.playPhaseCue(currSounds[phase], phase, remaining, shouldSpeakNow ? 0.45 : 1);
+    const introRemaining = Math.min(10, phaseDur) - elapsed;
+    if ((phase === 'inhale' || phase === 'exhale') && currBreathIntro[phase] && introRemaining > 0.15) {
+      soundEngine.playSynthBreathIntro(phase, introRemaining, shouldSpeakNow ? 0.55 : 0.9);
+    } else {
+      soundEngine.stopSynthBreathIntro();
+    }
     if (segments.length > 0 && segIdx > lastSpokenSegmentIdx) {
       timerRef.current.lastSpokenSegmentIdx = segIdx;
       if (segments[segIdx]) {
@@ -447,6 +488,14 @@ export default function App() {
               firstDur,
               spoke ? 0.3 : 1
             );
+            if (
+              (firstPhase === 'inhale' || firstPhase === 'exhale') &&
+              state.synthBreathIntro[firstPhase]
+            ) {
+              soundEngine.playSynthBreathIntro(firstPhase, firstDur, spoke ? 0.45 : 0.9);
+            } else {
+              soundEngine.stopSynthBreathIntro();
+            }
             setCheckInCycle(completed);
           } else {
             const spoke = soundEngine.speakPhaseSegment(
@@ -461,6 +510,14 @@ export default function App() {
               firstDur,
               spoke ? 0.45 : 1
             );
+            if (
+              (firstPhase === 'inhale' || firstPhase === 'exhale') &&
+              state.synthBreathIntro[firstPhase]
+            ) {
+              soundEngine.playSynthBreathIntro(firstPhase, firstDur, spoke ? 0.55 : 0.9);
+            } else {
+              soundEngine.stopSynthBreathIntro();
+            }
           }
         } else {
           state.phase = nextPhase;
@@ -482,6 +539,14 @@ export default function App() {
             nextDur,
             spoke ? 0.45 : 1
           );
+          if (
+            (nextPhase === 'inhale' || nextPhase === 'exhale') &&
+            state.synthBreathIntro[nextPhase]
+          ) {
+            soundEngine.playSynthBreathIntro(nextPhase, nextDur, spoke ? 0.55 : 0.9);
+          } else {
+            soundEngine.stopSynthBreathIntro();
+          }
         }
       }
 
@@ -640,6 +705,29 @@ export default function App() {
       const { elapsed, activeDurations: currDur } = timerRef.current;
       const remaining = Math.max(0.2, currDur[phase] - elapsed);
       soundEngine.playPhaseCue(nextSound, phase, remaining);
+    }
+  };
+
+  const handleToggleSynthBreathIntro = (phase: 'inhale' | 'exhale') => {
+    soundEngine.unlock();
+    const nextEnabled = !timerRef.current.synthBreathIntro[phase];
+    const nextConfig: SynthBreathIntroConfig = {
+      ...timerRef.current.synthBreathIntro,
+      [phase]: nextEnabled,
+    };
+    timerRef.current.synthBreathIntro = nextConfig;
+    setSynthBreathIntro(nextConfig);
+
+    if (isRunning && timerRef.current.phase === phase) {
+      if (nextEnabled) {
+        const remaining =
+          Math.min(10, timerRef.current.activeDurations[phase]) - timerRef.current.elapsed;
+        if (remaining > 0.15) {
+          soundEngine.playSynthBreathIntro(phase, remaining, 0.9);
+        }
+      } else {
+        soundEngine.stopSynthBreathIntro();
+      }
     }
   };
 
@@ -909,6 +997,7 @@ export default function App() {
           voicePrompts={voicePrompts}
           animationStyle={animationStyle}
           phaseSounds={phaseSounds}
+          synthBreathIntro={synthBreathIntro}
           onSelectPreset={handleSelectPreset}
           onDraftChange={handleDraftChange}
           onCommitDraftField={handleCommitDraftField}
@@ -921,6 +1010,7 @@ export default function App() {
           onSelectAnimation={setAnimationStyle}
           onSelectPhaseSound={handleSelectPhaseSound}
           onTestPhaseSound={(sound, phase) => soundEngine.testPhaseSound(sound, phase)}
+          onToggleSynthBreathIntro={handleToggleSynthBreathIntro}
         />
       </main>
 

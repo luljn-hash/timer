@@ -15,6 +15,7 @@ export function splitVoiceSegments(rawText: string): string[] {
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private activeGlideNodes: { osc: OscillatorNode; gain: GainNode } | null = null;
+  private activeNoiseNode: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
   private keepAliveNode: { osc: OscillatorNode; gain: GainNode } | null = null;
   private cachedEsVoice: SpeechSynthesisVoice | null = null;
   private cachedEnVoice: SpeechSynthesisVoice | null = null;
@@ -207,6 +208,149 @@ class SoundEngine {
     const previewDuration =
       sound === 'tibetan_bell' ? 4.2 : sound === 'continuous_beep' ? 2.6 : 1.8;
     this.playPhaseCue(sound, phase, previewDuration, 1);
+  }
+
+  public previewSynthBreath(phase: 'inhale' | 'exhale', durationSeconds = 3.6) {
+    this.unlock();
+    this.stopActiveGlide();
+    this.stopSynthBreathIntro();
+    this.startSynthBreath(phase, durationSeconds, 1.0);
+  }
+
+  public playSynthBreathIntro(
+    phase: PhaseKey,
+    durationSeconds: number,
+    volumeScale = 1
+  ) {
+    this.stopSynthBreathIntro();
+    if (phase !== 'inhale' && phase !== 'exhale') return;
+    const safeDur = Math.min(10, Math.max(0.2, durationSeconds));
+    if (safeDur <= 0.15) return;
+    this.startSynthBreath(phase, safeDur, volumeScale);
+  }
+
+  public stopSynthBreathIntro() {
+    if (!this.activeNoiseNode || !this.ctx) return;
+    try {
+      const { source, gain } = this.activeNoiseNode;
+      const now = this.ctx.currentTime;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+      source.stop(now + 0.09);
+    } catch {
+      // Ignore already stopped noise source
+    }
+    this.activeNoiseNode = null;
+  }
+
+  private startSynthBreath(
+    phase: 'inhale' | 'exhale',
+    durationSeconds: number,
+    volumeScale = 1
+  ) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const safeDur = Math.max(0.2, Math.min(12, durationSeconds));
+    const scale = Math.max(0.15, Math.min(1, volumeScale));
+    const now = ctx.currentTime;
+    const sampleCount = Math.ceil(ctx.sampleRate * (safeDur + 0.15));
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+
+    // Paul Kellet pink-noise approximation for warm, organic airflow
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let b3 = 0;
+    let b4 = 0;
+    let b5 = 0;
+    let b6 = 0;
+    for (let i = 0; i < sampleCount; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.96900 * b2 + white * 0.1538520;
+      b3 = 0.86650 * b3 + white * 0.3104856;
+      b4 = 0.55000 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.0168980;
+      data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.045;
+      b6 = white * 0.115926;
+    }
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+
+    // Primary vocal-tract / mouth-throat resonance filter
+    const bodyFilter = ctx.createBiquadFilter();
+    bodyFilter.type = 'bandpass';
+    bodyFilter.Q.setValueAtTime(phase === 'inhale' ? 1.8 : 1.15, now);
+
+    // Secondary airy whisper band
+    const airFilter = ctx.createBiquadFilter();
+    airFilter.type = 'bandpass';
+    airFilter.Q.setValueAtTime(2.0, now);
+
+    const bodyGain = ctx.createGain();
+    const airGain = ctx.createGain();
+    const masterGain = ctx.createGain();
+
+    if (phase === 'inhale') {
+      bodyFilter.frequency.setValueAtTime(480, now);
+      bodyFilter.frequency.exponentialRampToValueAtTime(1150, now + safeDur * 0.6);
+      bodyFilter.frequency.exponentialRampToValueAtTime(860, now + safeDur);
+
+      airFilter.frequency.setValueAtTime(1900, now);
+      airFilter.frequency.exponentialRampToValueAtTime(3100, now + safeDur * 0.7);
+      airFilter.frequency.exponentialRampToValueAtTime(2400, now + safeDur);
+
+      bodyGain.gain.setValueAtTime(0.85, now);
+      airGain.gain.setValueAtTime(0.28, now);
+
+      const peak = 0.82 * scale;
+      masterGain.gain.setValueAtTime(0.0001, now);
+      masterGain.gain.exponentialRampToValueAtTime(peak, now + Math.min(1.4, safeDur * 0.28));
+      masterGain.gain.setValueAtTime(peak, now + Math.max(0.15, safeDur * 0.75));
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
+    } else {
+      bodyFilter.frequency.setValueAtTime(880, now);
+      bodyFilter.frequency.exponentialRampToValueAtTime(560, now + safeDur * 0.45);
+      bodyFilter.frequency.exponentialRampToValueAtTime(290, now + safeDur);
+
+      airFilter.frequency.setValueAtTime(2400, now);
+      airFilter.frequency.exponentialRampToValueAtTime(1350, now + safeDur);
+
+      bodyGain.gain.setValueAtTime(1.0, now);
+      airGain.gain.setValueAtTime(0.22, now);
+
+      const peak = 0.9 * scale;
+      const mid = Math.max(0.05, 0.45 * scale);
+      masterGain.gain.setValueAtTime(0.0001, now);
+      masterGain.gain.exponentialRampToValueAtTime(peak, now + Math.min(0.8, safeDur * 0.14));
+      masterGain.gain.exponentialRampToValueAtTime(mid, now + safeDur * 0.6);
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
+    }
+
+    source.connect(bodyFilter);
+    bodyFilter.connect(bodyGain);
+    bodyGain.connect(masterGain);
+
+    source.connect(airFilter);
+    airFilter.connect(airGain);
+    airGain.connect(masterGain);
+
+    masterGain.connect(ctx.destination);
+
+    source.onended = () => {
+      if (this.activeNoiseNode?.source === source) {
+        this.activeNoiseNode = null;
+      }
+    };
+
+    source.start(now);
+    source.stop(now + safeDur + 0.08);
+    this.activeNoiseNode = { source, gain: masterGain };
   }
 
   public stopActiveGlide() {

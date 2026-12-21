@@ -97,9 +97,9 @@ export const SOUND_OPTIONS: { id: SoundStyle; label: string }[] = [
 ];
 
 export const PHASE_LABELS: Record<PhaseKey, string> = {
-  inhale: 'inhala',
+  inhale: 'inhala 🤗',
   hold1: 'mantén',
-  exhale: 'exhala',
+  exhale: 'exhala 🏴‍☠️',
   hold2: 'mantén',
 };
 

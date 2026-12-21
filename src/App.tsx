@@ -24,8 +24,8 @@ import {
 } from './types/breathing';
 import { soundEngine } from './utils/soundEngine';
 
-const STORAGE_KEY = 'calma_breathing_prefs_v5';
-const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v4';
+const STORAGE_KEY = 'calma_breathing_prefs_v6';
+const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v5';
 const PHASE_SEQUENCE: PhaseKey[] = ['inhale', 'hold1', 'exhale', 'hold2'];
 const MAX_PROGRESSIVE_SECONDS = 120;
 
@@ -122,7 +122,7 @@ function resolveModeFromParsed(parsed: Partial<StoredPrefs>): ProgressionMode {
   ) {
     return parsed.progressionMode;
   }
-  return parsed.progressiveStep === false ? 'steady' : 'up';
+  return 'steady';
 }
 
 function sanitizeBaseDurations(raw?: Partial<PhaseDurations>): PhaseDurations {
@@ -153,13 +153,13 @@ function loadPrefs(): StoredPrefs {
         baseDurations: sanitizeBaseDurations(parsed.baseDurations),
         progressionMode: resolveModeFromParsed(parsed),
         voicePrompts: sanitizePrompts(parsed.voicePrompts),
-        animationStyle: parsed.animationStyle ?? 'default',
+        animationStyle: parsed.animationStyle ?? 'waterbowl',
         phaseSounds: sanitizePhaseSounds(parsed.phaseSounds, parsed.soundStyle),
         synthBreathIntro: sanitizeSynthBreathIntro(parsed.synthBreathIntro),
       };
     }
 
-    // Migrate v4 preferences while applying the new requested defaults (20s/20s, sounds, inhale/exhale texts)
+    // Migrate v5 preferences while applying new defaults (waterbowl, steady, updated inhale/exhale texts)
     const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw) as Partial<StoredPrefs>;
@@ -167,13 +167,13 @@ function loadPrefs(): StoredPrefs {
       migratedPrompts.inhale = { ...DEFAULT_VOICE_PROMPTS.inhale };
       migratedPrompts.exhale = { ...DEFAULT_VOICE_PROMPTS.exhale };
       return {
-        preset: 'custom',
-        baseDurations: DEFAULT_DURATIONS,
-        progressionMode: resolveModeFromParsed(legacy),
+        preset: legacy.preset ?? 'custom',
+        baseDurations: sanitizeBaseDurations(legacy.baseDurations),
+        progressionMode: 'steady',
         voicePrompts: migratedPrompts,
-        animationStyle: legacy.animationStyle ?? 'default',
-        phaseSounds: cloneDefaultPhaseSounds(),
-        synthBreathIntro: { ...DEFAULT_SYNTH_BREATH_INTRO },
+        animationStyle: 'waterbowl',
+        phaseSounds: sanitizePhaseSounds(legacy.phaseSounds, legacy.soundStyle),
+        synthBreathIntro: sanitizeSynthBreathIntro(legacy.synthBreathIntro),
       };
     }
   } catch {
@@ -183,9 +183,9 @@ function loadPrefs(): StoredPrefs {
   return {
     preset: 'custom',
     baseDurations: DEFAULT_DURATIONS,
-    progressionMode: 'up',
+    progressionMode: 'steady',
     voicePrompts: cloneDefaultPrompts(),
-    animationStyle: 'default',
+    animationStyle: 'waterbowl',
     phaseSounds: cloneDefaultPhaseSounds(),
     synthBreathIntro: { ...DEFAULT_SYNTH_BREATH_INTRO },
   };

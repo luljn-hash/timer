@@ -127,7 +127,7 @@ export type VoicePrompts = Record<VoicePromptKey, VoicePromptConfig>;
 export const DEFAULT_VOICE_PROMPTS: VoicePrompts = {
   inhale: {
     enabled: true,
-    text: 'inhala que se escuche // forma al límite // varias veces',
+    text: 'inhala que se escuche // forma suave al límite // varias veces',
     lang: 'es',
   },
   hold1: {
@@ -137,7 +137,7 @@ export const DEFAULT_VOICE_PROMPTS: VoicePrompts = {
   },
   exhale: {
     enabled: true,
-    text: 'exhale making a big sound // form first // die a little',
+    text: 'exhale making a big sound // soft form first // die a little',
     lang: 'en',
   },
   hold2: {

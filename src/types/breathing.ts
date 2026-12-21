@@ -12,9 +12,9 @@ export interface PhaseDurations {
 export type PhaseSounds = Record<PhaseKey, SoundStyle>;
 
 export const DEFAULT_PHASE_SOUNDS: PhaseSounds = {
-  inhale: 'glide',
+  inhale: 'continuous_beep',
   hold1: 'glide',
-  exhale: 'continuous_beep',
+  exhale: 'glide',
   hold2: 'glide',
 };
 
@@ -110,6 +110,12 @@ export interface SessionSummary {
   startExhale: number;
   peakInhale: number;
   peakExhale: number;
+}
+
+export interface PracticeLogEntry extends SessionSummary {
+  id: string;
+  dateKey: string;
+  completedAt: string;
 }
 
 export type VoicePromptKey = PhaseKey | 'checkIn';

@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, Minus, Pause, Play, Plus, RotateCcw, TrendingDown, TrendingUp } from 'lucide-react';
+import {
+  Check,
+  Lock,
+  Minus,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  SlidersHorizontal,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
 import { BreathingVisualizer } from './components/BreathingVisualizer';
 import { CheckInPrompt } from './components/CheckInPrompt';
 import { ControlPanel } from './components/ControlPanel';
@@ -13,6 +24,7 @@ import {
   PhaseDurations,
   PhaseKey,
   PhaseSounds,
+  PracticeLogEntry,
   PresetId,
   ProgressionMode,
   SessionSummary,
@@ -24,8 +36,9 @@ import {
 } from './types/breathing';
 import { soundEngine } from './utils/soundEngine';
 
-const STORAGE_KEY = 'calma_breathing_prefs_v6';
-const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v5';
+const STORAGE_KEY = 'calma_breathing_prefs_v7';
+const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v6';
+const HISTORY_STORAGE_KEY = 'calma_practice_history_v1';
 const PHASE_SEQUENCE: PhaseKey[] = ['inhale', 'hold1', 'exhale', 'hold2'];
 const MAX_PROGRESSIVE_SECONDS = 120;
 
@@ -159,20 +172,20 @@ function loadPrefs(): StoredPrefs {
       };
     }
 
-    // Migrate v5 preferences while applying new defaults (waterbowl, steady, updated inhale/exhale texts)
+    // Migrate v6 preferences while applying the new sound defaults (inhale: continuous_beep, exhale: glide)
     const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw) as Partial<StoredPrefs>;
-      const migratedPrompts = sanitizePrompts(legacy.voicePrompts);
-      migratedPrompts.inhale = { ...DEFAULT_VOICE_PROMPTS.inhale };
-      migratedPrompts.exhale = { ...DEFAULT_VOICE_PROMPTS.exhale };
+      const migratedSounds = sanitizePhaseSounds(legacy.phaseSounds, legacy.soundStyle);
+      migratedSounds.inhale = 'continuous_beep';
+      migratedSounds.exhale = 'glide';
       return {
         preset: legacy.preset ?? 'custom',
         baseDurations: sanitizeBaseDurations(legacy.baseDurations),
-        progressionMode: 'steady',
-        voicePrompts: migratedPrompts,
-        animationStyle: 'waterbowl',
-        phaseSounds: sanitizePhaseSounds(legacy.phaseSounds, legacy.soundStyle),
+        progressionMode: resolveModeFromParsed(legacy),
+        voicePrompts: sanitizePrompts(legacy.voicePrompts),
+        animationStyle: legacy.animationStyle ?? 'waterbowl',
+        phaseSounds: migratedSounds,
         synthBreathIntro: sanitizeSynthBreathIntro(legacy.synthBreathIntro),
       };
     }
@@ -189,6 +202,33 @@ function loadPrefs(): StoredPrefs {
     phaseSounds: cloneDefaultPhaseSounds(),
     synthBreathIntro: { ...DEFAULT_SYNTH_BREATH_INTRO },
   };
+}
+
+function getLocalDateKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function loadPracticeHistory(): PracticeLogEntry[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is PracticeLogEntry =>
+        item &&
+        typeof item.id === 'string' &&
+        typeof item.dateKey === 'string' &&
+        typeof item.completedAt === 'string' &&
+        typeof item.totalSeconds === 'number' &&
+        typeof item.cyclesCompleted === 'number'
+    );
+  } catch {
+    return [];
+  }
 }
 
 function formatDuration(totalSec: number): string {
@@ -254,6 +294,8 @@ export default function App() {
   const [totalSeconds, setTotalSeconds] = useState<number>(0);
   const [checkInCycle, setCheckInCycle] = useState<number | null>(null);
   const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null);
+  const [practiceLog, setPracticeLog] = useState<PracticeLogEntry[]>(() => loadPracticeHistory());
+  const [showControls, setShowControls] = useState<boolean>(true);
 
   const timerRef = useRef({
     phase: 'inhale' as PhaseKey,
@@ -774,7 +816,15 @@ export default function App() {
     timerRef.current.progressionMode = mode;
   };
 
-  const handleStopFromCheckIn = () => {
+  useEffect(() => {
+    try {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(practiceLog.slice(0, 120)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [practiceLog]);
+
+  const handleFinishSession = () => {
     const summary: SessionSummary = {
       cyclesCompleted: timerRef.current.cyclesCompleted,
       totalSeconds: timerRef.current.totalSeconds,
@@ -783,8 +833,22 @@ export default function App() {
       peakInhale: timerRef.current.activeDurations.inhale,
       peakExhale: timerRef.current.activeDurations.exhale,
     };
+    if (summary.cyclesCompleted > 0 || summary.totalSeconds >= 10) {
+      const now = new Date();
+      const entry: PracticeLogEntry = {
+        ...summary,
+        id: `${now.getTime()}-${Math.random().toString(36).slice(2, 7)}`,
+        dateKey: getLocalDateKey(now),
+        completedAt: now.toISOString(),
+      };
+      setPracticeLog((prev) => [entry, ...prev].slice(0, 120));
+    }
     resetSession();
     setSessionSummary(summary);
+  };
+
+  const handleClearHistory = () => {
+    setPracticeLog([]);
   };
 
   const currentPhaseDuration = activeDurations[currentPhase];
@@ -799,9 +863,20 @@ export default function App() {
         <h1 className="text-lg font-semibold tracking-tight text-[#F3F2EA] whitespace-nowrap">
           Calma
         </h1>
-        <p className="text-xs text-[#A8A89F] hidden sm:block">
-          Espacio para iniciar o pausar · R para reiniciar
-        </p>
+        <div className="flex items-center gap-4">
+          <p className="text-xs text-[#A8A89F] hidden md:block">
+            Espacio para iniciar o pausar · R para reiniciar
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowControls((prev) => !prev)}
+            aria-expanded={showControls}
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg border border-white/12 bg-[#2E2E2C] hover:bg-white/[0.08] text-xs font-medium text-[#E2E1D5] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#A8D8B9]" />
+            <span>{showControls ? 'Ocultar panel' : 'Mostrar panel'}</span>
+          </button>
+        </div>
       </header>
 
       {/* Main 2-column stage */}
@@ -809,7 +884,9 @@ export default function App() {
         {/* Left: Breathing Stage */}
         <section
           aria-label="Visualizador de respiración"
-          className="flex-1 w-full flex flex-col items-center justify-center lg:pt-4 lg:sticky lg:top-8"
+          className={`flex-1 w-full flex flex-col items-center justify-center ${
+            showControls ? 'lg:pt-4 lg:sticky lg:top-8' : 'lg:pt-10'
+          }`}
         >
           <BreathingVisualizer
             animationStyle={animationStyle}
@@ -852,6 +929,17 @@ export default function App() {
               <RotateCcw className="w-4 h-4" />
               <span>Reiniciar</span>
             </button>
+
+            {(cyclesCompleted > 0 || totalSeconds >= 10) && (
+              <button
+                type="button"
+                onClick={handleFinishSession}
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl border border-[#A8D8B9]/35 bg-[#A8D8B9]/10 hover:bg-[#A8D8B9]/20 text-[#A8D8B9] font-medium text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A039]"
+              >
+                <Check className="w-4 h-4" />
+                <span>Finalizar</span>
+              </button>
+            )}
           </div>
 
           {/* Live rhythm controls (never pause or reset session) */}
@@ -959,7 +1047,7 @@ export default function App() {
               currentDurations={activeDurations}
               progressionMode={progressionMode}
               onSetProgressionMode={handleSetProgressionMode}
-              onStopSession={handleStopFromCheckIn}
+              onStopSession={handleFinishSession}
               onDismiss={() => setCheckInCycle(null)}
             />
           )}
@@ -987,37 +1075,42 @@ export default function App() {
           )}
         </section>
 
-        {/* Right: Configuration Panel */}
-        <ControlPanel
-          preset={preset}
-          draftInputs={draftInputs}
-          baseDurations={baseDurations}
-          activeDurations={activeDurations}
-          progressionMode={progressionMode}
-          voicePrompts={voicePrompts}
-          animationStyle={animationStyle}
-          phaseSounds={phaseSounds}
-          synthBreathIntro={synthBreathIntro}
-          onSelectPreset={handleSelectPreset}
-          onDraftChange={handleDraftChange}
-          onCommitDraftField={handleCommitDraftField}
-          onNudgePhase={handleNudgePhase}
-          onSetProgressionMode={handleSetProgressionMode}
-          onToggleVoicePrompt={handleToggleVoicePrompt}
-          onChangeVoicePromptText={handleChangeVoicePromptText}
-          onChangeVoicePromptLang={handleChangeVoicePromptLang}
-          onTestVoicePhrase={(text, lang) => soundEngine.testPhrase(text, lang)}
-          onSelectAnimation={setAnimationStyle}
-          onSelectPhaseSound={handleSelectPhaseSound}
-          onTestPhaseSound={(sound, phase) => soundEngine.testPhaseSound(sound, phase)}
-          onToggleSynthBreathIntro={handleToggleSynthBreathIntro}
-        />
+        {/* Right: Collapsible Configuration Panel */}
+        {showControls && (
+          <ControlPanel
+            preset={preset}
+            draftInputs={draftInputs}
+            baseDurations={baseDurations}
+            activeDurations={activeDurations}
+            progressionMode={progressionMode}
+            voicePrompts={voicePrompts}
+            animationStyle={animationStyle}
+            phaseSounds={phaseSounds}
+            synthBreathIntro={synthBreathIntro}
+            practiceLog={practiceLog}
+            onSelectPreset={handleSelectPreset}
+            onDraftChange={handleDraftChange}
+            onCommitDraftField={handleCommitDraftField}
+            onNudgePhase={handleNudgePhase}
+            onSetProgressionMode={handleSetProgressionMode}
+            onToggleVoicePrompt={handleToggleVoicePrompt}
+            onChangeVoicePromptText={handleChangeVoicePromptText}
+            onChangeVoicePromptLang={handleChangeVoicePromptLang}
+            onTestVoicePhrase={(text, lang) => soundEngine.testPhrase(text, lang)}
+            onSelectAnimation={setAnimationStyle}
+            onSelectPhaseSound={handleSelectPhaseSound}
+            onTestPhaseSound={(sound, phase) => soundEngine.testPhaseSound(sound, phase)}
+            onToggleSynthBreathIntro={handleToggleSynthBreathIntro}
+            onClearHistory={handleClearHistory}
+          />
+        )}
       </main>
 
       <FloatingControl
         currentPhase={currentPhase}
         phaseElapsed={phaseElapsed}
         phaseDuration={currentPhaseDuration}
+        cyclesCompleted={cyclesCompleted}
         isRunning={isRunning}
         onToggleRun={handleToggleRun}
       />

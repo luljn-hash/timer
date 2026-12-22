@@ -36,8 +36,8 @@ import {
 } from './types/breathing';
 import { soundEngine } from './utils/soundEngine';
 
-const STORAGE_KEY = 'calma_breathing_prefs_v7';
-const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v6';
+const STORAGE_KEY = 'calma_breathing_prefs_v8';
+const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v7';
 const HISTORY_STORAGE_KEY = 'calma_practice_history_v1';
 const PHASE_SEQUENCE: PhaseKey[] = ['inhale', 'hold1', 'exhale', 'hold2'];
 const MAX_PROGRESSIVE_SECONDS = 120;
@@ -82,7 +82,13 @@ function sanitizePrompts(raw?: Partial<VoicePrompts>): VoicePrompts {
       result[k] = {
         enabled: typeof entry.enabled === 'boolean' ? entry.enabled : defaults[k].enabled,
         text: typeof entry.text === 'string' ? entry.text : defaults[k].text,
-        lang: entry.lang === 'en' || entry.lang === 'es' ? entry.lang : defaults[k].lang,
+        lang:
+          entry.lang === 'es' ||
+          entry.lang === 'en' ||
+          entry.lang === 'pt' ||
+          entry.lang === 'nl'
+            ? entry.lang
+            : defaults[k].lang,
       };
     }
   }
@@ -172,20 +178,20 @@ function loadPrefs(): StoredPrefs {
       };
     }
 
-    // Migrate v6 preferences while applying the new sound defaults (inhale: continuous_beep, exhale: glide)
+    // Migrate v7 preferences while applying hold1 (blank, pt) and hold2 (nl)
     const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw) as Partial<StoredPrefs>;
-      const migratedSounds = sanitizePhaseSounds(legacy.phaseSounds, legacy.soundStyle);
-      migratedSounds.inhale = 'continuous_beep';
-      migratedSounds.exhale = 'glide';
+      const migratedPrompts = sanitizePrompts(legacy.voicePrompts);
+      migratedPrompts.hold1 = { ...migratedPrompts.hold1, text: '', lang: 'pt' };
+      migratedPrompts.hold2 = { ...migratedPrompts.hold2, lang: 'nl' };
       return {
         preset: legacy.preset ?? 'custom',
         baseDurations: sanitizeBaseDurations(legacy.baseDurations),
         progressionMode: resolveModeFromParsed(legacy),
-        voicePrompts: sanitizePrompts(legacy.voicePrompts),
+        voicePrompts: migratedPrompts,
         animationStyle: legacy.animationStyle ?? 'waterbowl',
-        phaseSounds: migratedSounds,
+        phaseSounds: sanitizePhaseSounds(legacy.phaseSounds, legacy.soundStyle),
         synthBreathIntro: sanitizeSynthBreathIntro(legacy.synthBreathIntro),
       };
     }

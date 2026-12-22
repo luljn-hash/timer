@@ -62,8 +62,8 @@ const VOICE_MOMENTS: {
   },
   {
     key: 'hold1',
-    label: 'Al mantener',
-    placeholder: 'muere un poco...',
+    label: 'Mantener (pt)',
+    placeholder: '',
   },
   {
     key: 'exhale',
@@ -72,7 +72,7 @@ const VOICE_MOMENTS: {
   },
   {
     key: 'hold2',
-    label: 'Al mantener final',
+    label: 'Al mantener final (nl)',
     placeholder: 'forma.',
   },
   {
@@ -441,7 +441,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                         aria-label={`Idioma de voz para ${moment.label}`}
                         className="inline-flex items-center rounded-md bg-[#232321] border border-white/12 p-0.5"
                       >
-                        {(['es', 'en'] as const).map((langOpt) => {
+                        {(['es', 'en', 'pt', 'nl'] as const).map((langOpt) => {
                           const active = (cfg.lang ?? 'es') === langOpt;
                           return (
                             <button

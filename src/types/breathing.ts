@@ -120,7 +120,7 @@ export interface PracticeLogEntry extends SessionSummary {
 
 export type VoicePromptKey = PhaseKey | 'checkIn';
 
-export type VoiceLang = 'es' | 'en';
+export type VoiceLang = 'es' | 'en' | 'pt' | 'nl';
 
 export interface VoicePromptConfig {
   enabled: boolean;
@@ -138,8 +138,8 @@ export const DEFAULT_VOICE_PROMPTS: VoicePrompts = {
   },
   hold1: {
     enabled: true,
-    text: 'muere un poco...',
-    lang: 'es',
+    text: '',
+    lang: 'pt',
   },
   exhale: {
     enabled: true,
@@ -149,7 +149,7 @@ export const DEFAULT_VOICE_PROMPTS: VoicePrompts = {
   hold2: {
     enabled: true,
     text: 'forma.',
-    lang: 'es',
+    lang: 'nl',
   },
   checkIn: {
     enabled: true,

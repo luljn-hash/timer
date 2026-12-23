@@ -89,7 +89,7 @@ export const SOUND_OPTIONS: { id: SoundStyle; label: string }[] = [
   { id: 'none', label: 'Sin sonido' },
   { id: 'beeps', label: 'Tonos' },
   { id: 'triple_beep', label: 'Triple beep' },
-  { id: 'continuous_beep', label: 'Beep continuo' },
+  { id: 'continuous_beep', label: 'Beep continuo (latido)' },
   { id: 'bell', label: 'Campana' },
   { id: 'tibetan_bell', label: 'Campana tibetana larga' },
   { id: 'chime', label: 'Carrillón' },
@@ -129,6 +129,10 @@ export interface VoicePromptConfig {
 }
 
 export type VoicePrompts = Record<VoicePromptKey, VoicePromptConfig>;
+
+export type HoldPhaseKey = 'hold1' | 'hold2';
+
+export type PhraseBanks = Record<HoldPhaseKey, string[]>;
 
 export const DEFAULT_VOICE_PROMPTS: VoicePrompts = {
   inhale: {

@@ -234,7 +234,7 @@ class SoundEngine {
   public testPhaseSound(sound: SoundStyle, phase: PhaseKey) {
     this.unlock();
     const previewDuration =
-      sound === 'tibetan_bell' ? 4.2 : sound === 'continuous_beep' ? 2.6 : 1.8;
+      sound === 'tibetan_bell' ? 4.2 : sound === 'continuous_beep' ? 3.2 : 1.8;
     this.playPhaseCue(sound, phase, previewDuration, 1);
   }
 
@@ -636,46 +636,81 @@ class SoundEngine {
     durationSeconds: number,
     scale = 1
   ) {
-    const freqMap: Record<PhaseKey, number> = {
-      inhale: 528,
-      hold1: 440,
-      exhale: 396,
-      hold2: 417,
+    // Deep, soothing subwoofer heartbeat base frequencies per phase
+    const baseFreqMap: Record<PhaseKey, number> = {
+      inhale: 68,
+      hold1: 58,
+      exhale: 52,
+      hold2: 55,
     };
 
     const now = ctx.currentTime;
-    const safeDur = Math.max(0.2, durationSeconds);
+    const safeDur = Math.max(0.3, durationSeconds);
+    const baseFreq = baseFreqMap[phase];
+
     const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
 
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(freqMap[phase], now);
+    osc.frequency.setValueAtTime(baseFreq, now);
 
-    const peakGain = 0.1 * scale;
-    const interval = 1.0;
-    const maxPulses = 180;
+    // Warm lowpass keeps the pulse soft, rounded, and chest-felt without ear fatigue
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(140, now);
+    filter.Q.setValueAtTime(0.8, now);
+
+    const lubPeak = 0.28 * scale;
+    const dubPeak = 0.19 * scale;
+    const cycleInterval = 1.18;
+    const maxBeats = 160;
 
     gain.gain.setValueAtTime(0.0001, now);
 
-    for (let i = 0; i < maxPulses; i++) {
-      const offset = i * interval;
-      if (offset >= safeDur - 0.06) break;
+    const scheduleThump = (start: number, peak: number, attack: number, decay: number, fStart: number, fEnd: number) => {
+      osc.frequency.setValueAtTime(fStart, start);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, start + Math.min(0.14, decay));
 
-      const pulseStart = now + offset;
-      const pulseDur = Math.min(0.16, safeDur - offset - 0.02);
-      if (pulseDur <= 0.05) break;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(peak, start + attack);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + decay);
+    };
 
-      gain.gain.setValueAtTime(0.0001, pulseStart);
-      gain.gain.linearRampToValueAtTime(peakGain, pulseStart + 0.02);
-      gain.gain.setValueAtTime(peakGain, pulseStart + pulseDur - 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.0001, pulseStart + pulseDur);
+    for (let i = 0; i < maxBeats; i++) {
+      const offset = i * cycleInterval;
+      if (offset >= safeDur - 0.1) break;
+
+      // First thump ("lub")
+      const lubStart = now + offset;
+      const lubDecay = Math.min(0.24, safeDur - offset - 0.02);
+      if (lubDecay > 0.06) {
+        scheduleThump(lubStart, lubPeak, 0.028, lubDecay, baseFreq * 1.38, baseFreq);
+      }
+
+      // Second softer thump ("dub")
+      const dubOffset = offset + 0.25;
+      if (dubOffset < safeDur - 0.08) {
+        const dubStart = now + dubOffset;
+        const dubDecay = Math.min(0.2, safeDur - dubOffset - 0.02);
+        if (dubDecay > 0.06) {
+          scheduleThump(
+            dubStart,
+            dubPeak,
+            0.024,
+            dubDecay,
+            baseFreq * 1.24,
+            baseFreq * 0.94
+          );
+        }
+      }
     }
 
-    osc.connect(gain);
+    osc.connect(filter);
+    filter.connect(gain);
     gain.connect(ctx.destination);
 
     osc.start(now);
-    osc.stop(now + safeDur + 0.04);
+    osc.stop(now + safeDur + 0.05);
 
     this.activeGlideNodes = { osc, gain };
   }

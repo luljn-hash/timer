@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Check, ChevronDown, Volume2 } from 'lucide-react';
+import { Check, ChevronDown, ListPlus, Shuffle, SkipForward, Volume2 } from 'lucide-react';
 import {
   ANIMATION_OPTIONS,
   AnimationStyle,
+  HoldPhaseKey,
   PRESET_OPTIONS,
   PhaseDurations,
   PhaseKey,
   PhaseSounds,
+  PhraseBanks,
   PracticeLogEntry,
   PresetId,
   ProgressionMode,
@@ -18,6 +20,7 @@ import {
   VoicePrompts,
 } from '../types/breathing';
 import { soundEngine, splitVoiceSegments } from '../utils/soundEngine';
+import { PhraseBankModal } from './PhraseBankModal';
 import { PracticeHistory, computeTodaySeconds } from './PracticeHistory';
 
 type SectionId = 'rhythm' | 'progression' | 'voice' | 'animations' | 'sounds' | 'history';
@@ -33,6 +36,7 @@ interface ControlPanelProps {
   phaseSounds: PhaseSounds;
   synthBreathIntro: SynthBreathIntroConfig;
   practiceLog: PracticeLogEntry[];
+  phraseBanks: PhraseBanks;
   onSelectPreset: (presetId: PresetId) => void;
   onDraftChange: (key: keyof PhaseDurations, rawValue: string) => void;
   onCommitDraftField: (key: keyof PhaseDurations) => void;
@@ -46,6 +50,7 @@ interface ControlPanelProps {
   onSelectPhaseSound: (phase: PhaseKey, style: SoundStyle) => void;
   onTestPhaseSound: (style: SoundStyle, phase: PhaseKey) => void;
   onToggleSynthBreathIntro: (phase: 'inhale' | 'exhale') => void;
+  onUpdatePhraseBank: (phase: HoldPhaseKey, nextPhrases: string[]) => void;
   onClearHistory: () => void;
 }
 
@@ -147,6 +152,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   phaseSounds,
   synthBreathIntro,
   practiceLog,
+  phraseBanks,
   onSelectPreset,
   onDraftChange,
   onCommitDraftField,
@@ -160,6 +166,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onSelectPhaseSound,
   onTestPhaseSound,
   onToggleSynthBreathIntro,
+  onUpdatePhraseBank,
   onClearHistory,
 }) => {
   // Compact defaults: only rhythm & durations expanded initially
@@ -171,6 +178,35 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     sounds: false,
     history: false,
   });
+  const [editingBankPhase, setEditingBankPhase] = useState<HoldPhaseKey | null>(null);
+
+  const handleNextPhrase = (phase: HoldPhaseKey) => {
+    const list = phraseBanks[phase];
+    if (!list.length) {
+      setEditingBankPhase(phase);
+      return;
+    }
+    const currIdx = list.findIndex((p) => p.trim() === voicePrompts[phase].text.trim());
+    const nextIdx = currIdx >= 0 ? (currIdx + 1) % list.length : 0;
+    onChangeVoicePromptText(phase, list[nextIdx]);
+  };
+
+  const handleRemixPhrase = (phase: HoldPhaseKey) => {
+    const list = phraseBanks[phase];
+    if (!list.length) {
+      setEditingBankPhase(phase);
+      return;
+    }
+    if (list.length === 1) {
+      onChangeVoicePromptText(phase, list[0]);
+      return;
+    }
+    const currText = voicePrompts[phase].text.trim();
+    const candidates = list.filter((p) => p.trim() !== currText);
+    const pool = candidates.length > 0 ? candidates : list;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    onChangeVoicePromptText(phase, picked);
+  };
 
   const toggleSection = (id: SectionId) => {
     setOpenSections((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -483,6 +519,45 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                     }`}
                   />
 
+                  {(moment.key === 'hold1' || moment.key === 'hold2') && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleNextPhrase(moment.key as HoldPhaseKey)}
+                        title="Siguiente frase de la lista"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#232321] border border-white/10 hover:bg-white/[0.08] text-[11px] font-medium text-[#C8C7BD] hover:text-[#F3F2EA] transition-colors cursor-pointer"
+                      >
+                        <SkipForward className="w-3 h-3 text-[#A8D8B9]" />
+                        <span>Siguiente</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRemixPhrase(moment.key as HoldPhaseKey)}
+                        title="Frase aleatoria (remix)"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#232321] border border-white/10 hover:bg-white/[0.08] text-[11px] font-medium text-[#C8C7BD] hover:text-[#F3F2EA] transition-colors cursor-pointer"
+                      >
+                        <Shuffle className="w-3 h-3 text-[#D4A039]" />
+                        <span>Remix</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setEditingBankPhase(moment.key as HoldPhaseKey)}
+                        title="Configurar lista de frases"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#232321] border border-white/10 hover:bg-white/[0.08] text-[11px] font-medium text-[#C8C7BD] hover:text-[#F3F2EA] transition-colors cursor-pointer"
+                      >
+                        <ListPlus className="w-3 h-3 text-[#89A798]" />
+                        <span>
+                          Frases
+                          {phraseBanks[moment.key].length > 0
+                            ? ` (${phraseBanks[moment.key].length})`
+                            : ''}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
                   {moment.hint && (
                     <p className="text-[11px] text-[#8E8E85]">{moment.hint}</p>
                   )}
@@ -665,6 +740,20 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
       >
         <PracticeHistory entries={practiceLog} onClearHistory={onClearHistory} />
       </CollapsibleSection>
+
+      {editingBankPhase !== null && (
+        <PhraseBankModal
+          phase={editingBankPhase}
+          title={editingBankPhase === 'hold1' ? 'Mantener (pt)' : 'Al mantener final (nl)'}
+          lang={voicePrompts[editingBankPhase].lang ?? (editingBankPhase === 'hold1' ? 'pt' : 'nl')}
+          activeText={voicePrompts[editingBankPhase].text}
+          phrases={phraseBanks[editingBankPhase]}
+          onSavePhrases={(next) => onUpdatePhraseBank(editingBankPhase, next)}
+          onSelectPhrase={(phrase) => onChangeVoicePromptText(editingBankPhase, phrase)}
+          onTestPhrase={onTestVoicePhrase}
+          onClose={() => setEditingBankPhase(null)}
+        />
+      )}
     </aside>
   );
 };

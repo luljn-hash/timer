@@ -20,10 +20,12 @@ import {
   DEFAULT_PHASE_SOUNDS,
   DEFAULT_SYNTH_BREATH_INTRO,
   DEFAULT_VOICE_PROMPTS,
+  HoldPhaseKey,
   PRESET_OPTIONS,
   PhaseDurations,
   PhaseKey,
   PhaseSounds,
+  PhraseBanks,
   PracticeLogEntry,
   PresetId,
   ProgressionMode,
@@ -39,6 +41,7 @@ import { soundEngine } from './utils/soundEngine';
 const STORAGE_KEY = 'calma_breathing_prefs_v8';
 const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v7';
 const HISTORY_STORAGE_KEY = 'calma_practice_history_v1';
+const PHRASE_BANKS_STORAGE_KEY = 'calma_phrase_banks_v1';
 const PHASE_SEQUENCE: PhaseKey[] = ['inhale', 'hold1', 'exhale', 'hold2'];
 const MAX_PROGRESSIVE_SECONDS = 120;
 
@@ -237,6 +240,24 @@ function loadPracticeHistory(): PracticeLogEntry[] {
   }
 }
 
+function loadPhraseBanks(): PhraseBanks {
+  try {
+    const raw = localStorage.getItem(PHRASE_BANKS_STORAGE_KEY);
+    if (!raw) return { hold1: [], hold2: [] };
+    const parsed = JSON.parse(raw) as Partial<PhraseBanks>;
+    const clean = (arr: unknown): string[] =>
+      Array.isArray(arr)
+        ? arr.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim())
+        : [];
+    return {
+      hold1: clean(parsed.hold1),
+      hold2: clean(parsed.hold2),
+    };
+  } catch {
+    return { hold1: [], hold2: [] };
+  }
+}
+
 function formatDuration(totalSec: number): string {
   const rounded = Math.floor(totalSec);
   const mins = Math.floor(rounded / 60);
@@ -301,6 +322,7 @@ export default function App() {
   const [checkInCycle, setCheckInCycle] = useState<number | null>(null);
   const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null);
   const [practiceLog, setPracticeLog] = useState<PracticeLogEntry[]>(() => loadPracticeHistory());
+  const [phraseBanks, setPhraseBanks] = useState<PhraseBanks>(() => loadPhraseBanks());
   const [showControls, setShowControls] = useState<boolean>(true);
 
   const timerRef = useRef({
@@ -810,6 +832,21 @@ export default function App() {
   };
 
   useEffect(() => {
+    try {
+      localStorage.setItem(PHRASE_BANKS_STORAGE_KEY, JSON.stringify(phraseBanks));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [phraseBanks]);
+
+  const handleUpdatePhraseBank = (phase: HoldPhaseKey, nextPhrases: string[]) => {
+    setPhraseBanks((prev) => ({
+      ...prev,
+      [phase]: nextPhrases,
+    }));
+  };
+
+  useEffect(() => {
     if (checkInCycle === null) return;
     const timer = window.setTimeout(() => {
       setCheckInCycle(null);
@@ -1094,6 +1131,7 @@ export default function App() {
             phaseSounds={phaseSounds}
             synthBreathIntro={synthBreathIntro}
             practiceLog={practiceLog}
+            phraseBanks={phraseBanks}
             onSelectPreset={handleSelectPreset}
             onDraftChange={handleDraftChange}
             onCommitDraftField={handleCommitDraftField}
@@ -1107,6 +1145,7 @@ export default function App() {
             onSelectPhaseSound={handleSelectPhaseSound}
             onTestPhaseSound={(sound, phase) => soundEngine.testPhaseSound(sound, phase)}
             onToggleSynthBreathIntro={handleToggleSynthBreathIntro}
+            onUpdatePhraseBank={handleUpdatePhraseBank}
             onClearHistory={handleClearHistory}
           />
         )}

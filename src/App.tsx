@@ -17,7 +17,10 @@ import { ControlPanel } from './components/ControlPanel';
 import { FloatingControl } from './components/FloatingControl';
 import {
   AnimationStyle,
+  AutoRemixConfig,
+  DEFAULT_AUTO_REMIX,
   DEFAULT_PHASE_SOUNDS,
+  DEFAULT_PHRASE_BANKS,
   DEFAULT_SYNTH_BREATH_INTRO,
   DEFAULT_VOICE_PROMPTS,
   HoldPhaseKey,
@@ -38,10 +41,11 @@ import {
 } from './types/breathing';
 import { soundEngine } from './utils/soundEngine';
 
-const STORAGE_KEY = 'calma_breathing_prefs_v8';
-const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v7';
+const STORAGE_KEY = 'calma_breathing_prefs_v9';
+const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v8';
 const HISTORY_STORAGE_KEY = 'calma_practice_history_v1';
-const PHRASE_BANKS_STORAGE_KEY = 'calma_phrase_banks_v1';
+const PHRASE_BANKS_STORAGE_KEY = 'calma_phrase_banks_v2';
+const LEGACY_PHRASE_BANKS_KEY = 'calma_phrase_banks_v1';
 const PHASE_SEQUENCE: PhaseKey[] = ['inhale', 'hold1', 'exhale', 'hold2'];
 const MAX_PROGRESSIVE_SECONDS = 120;
 
@@ -61,6 +65,7 @@ interface StoredPrefs {
   animationStyle: AnimationStyle;
   phaseSounds: PhaseSounds;
   synthBreathIntro?: SynthBreathIntroConfig;
+  autoRemix?: AutoRemixConfig;
   soundStyle?: SoundStyle;
 }
 
@@ -165,6 +170,13 @@ function sanitizeSynthBreathIntro(
   };
 }
 
+function sanitizeAutoRemix(raw?: Partial<AutoRemixConfig>): AutoRemixConfig {
+  return {
+    hold1: typeof raw?.hold1 === 'boolean' ? raw.hold1 : DEFAULT_AUTO_REMIX.hold1,
+    hold2: typeof raw?.hold2 === 'boolean' ? raw.hold2 : DEFAULT_AUTO_REMIX.hold2,
+  };
+}
+
 function loadPrefs(): StoredPrefs {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -178,16 +190,21 @@ function loadPrefs(): StoredPrefs {
         animationStyle: parsed.animationStyle ?? 'waterbowl',
         phaseSounds: sanitizePhaseSounds(parsed.phaseSounds, parsed.soundStyle),
         synthBreathIntro: sanitizeSynthBreathIntro(parsed.synthBreathIntro),
+        autoRemix: sanitizeAutoRemix(parsed.autoRemix),
       };
     }
 
-    // Migrate v7 preferences while applying hold1 (blank, pt) and hold2 (nl)
+    // Migrate v8 preferences while filling default hold1/hold2 Portuguese phrases
     const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw) as Partial<StoredPrefs>;
       const migratedPrompts = sanitizePrompts(legacy.voicePrompts);
-      migratedPrompts.hold1 = { ...migratedPrompts.hold1, text: '', lang: 'pt' };
-      migratedPrompts.hold2 = { ...migratedPrompts.hold2, lang: 'nl' };
+      if (!migratedPrompts.hold1.text.trim()) {
+        migratedPrompts.hold1 = { ...migratedPrompts.hold1, text: DEFAULT_VOICE_PROMPTS.hold1.text, lang: 'pt' };
+      }
+      if (!migratedPrompts.hold2.text.trim() || migratedPrompts.hold2.text.trim() === 'forma.') {
+        migratedPrompts.hold2 = { ...migratedPrompts.hold2, text: DEFAULT_VOICE_PROMPTS.hold2.text, lang: 'pt' };
+      }
       return {
         preset: legacy.preset ?? 'custom',
         baseDurations: sanitizeBaseDurations(legacy.baseDurations),
@@ -196,6 +213,7 @@ function loadPrefs(): StoredPrefs {
         animationStyle: legacy.animationStyle ?? 'waterbowl',
         phaseSounds: sanitizePhaseSounds(legacy.phaseSounds, legacy.soundStyle),
         synthBreathIntro: sanitizeSynthBreathIntro(legacy.synthBreathIntro),
+        autoRemix: { ...DEFAULT_AUTO_REMIX },
       };
     }
   } catch {
@@ -210,6 +228,7 @@ function loadPrefs(): StoredPrefs {
     animationStyle: 'waterbowl',
     phaseSounds: cloneDefaultPhaseSounds(),
     synthBreathIntro: { ...DEFAULT_SYNTH_BREATH_INTRO },
+    autoRemix: { ...DEFAULT_AUTO_REMIX },
   };
 }
 
@@ -240,22 +259,62 @@ function loadPracticeHistory(): PracticeLogEntry[] {
   }
 }
 
+function mergeUniquePhrases(base: string[], extra: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of [...base, ...extra]) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
+
 function loadPhraseBanks(): PhraseBanks {
+  const clean = (arr: unknown): string[] =>
+    Array.isArray(arr)
+      ? arr.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim())
+      : [];
+
   try {
     const raw = localStorage.getItem(PHRASE_BANKS_STORAGE_KEY);
-    if (!raw) return { hold1: [], hold2: [] };
-    const parsed = JSON.parse(raw) as Partial<PhraseBanks>;
-    const clean = (arr: unknown): string[] =>
-      Array.isArray(arr)
-        ? arr.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim())
-        : [];
-    return {
-      hold1: clean(parsed.hold1),
-      hold2: clean(parsed.hold2),
-    };
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PhraseBanks>;
+      return {
+        hold1: clean(parsed.hold1),
+        hold2: clean(parsed.hold2),
+      };
+    }
+
+    // Migrate v1 custom phrases on top of the new defaults
+    const legacyRaw = localStorage.getItem(LEGACY_PHRASE_BANKS_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as Partial<PhraseBanks>;
+      return {
+        hold1: mergeUniquePhrases(DEFAULT_PHRASE_BANKS.hold1, clean(legacy.hold1)),
+        hold2: mergeUniquePhrases(DEFAULT_PHRASE_BANKS.hold2, clean(legacy.hold2)),
+      };
+    }
   } catch {
-    return { hold1: [], hold2: [] };
+    // Fallback to defaults below
   }
+
+  return {
+    hold1: [...DEFAULT_PHRASE_BANKS.hold1],
+    hold2: [...DEFAULT_PHRASE_BANKS.hold2],
+  };
+}
+
+function pickRandomPhrase(list: string[], currentText: string): string | null {
+  if (list.length === 0) return null;
+  if (list.length === 1) return list[0];
+  const curr = currentText.trim();
+  const candidates = list.filter((p) => p.trim() !== curr);
+  const pool = candidates.length > 0 ? candidates : list;
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 function formatDuration(totalSec: number): string {
@@ -323,6 +382,9 @@ export default function App() {
   const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null);
   const [practiceLog, setPracticeLog] = useState<PracticeLogEntry[]>(() => loadPracticeHistory());
   const [phraseBanks, setPhraseBanks] = useState<PhraseBanks>(() => loadPhraseBanks());
+  const [autoRemix, setAutoRemix] = useState<AutoRemixConfig>(
+    () => initial.autoRemix ?? { ...DEFAULT_AUTO_REMIX }
+  );
   const [showControls, setShowControls] = useState<boolean>(true);
 
   const timerRef = useRef({
@@ -336,6 +398,8 @@ export default function App() {
     voicePrompts: initial.voicePrompts,
     phaseSounds: initial.phaseSounds,
     synthBreathIntro: initial.synthBreathIntro ?? { ...DEFAULT_SYNTH_BREATH_INTRO },
+    phraseBanks: { hold1: [] as string[], hold2: [] as string[] } as PhraseBanks,
+    autoRemix: initial.autoRemix ?? { ...DEFAULT_AUTO_REMIX },
   });
 
   useEffect(() => {
@@ -355,6 +419,14 @@ export default function App() {
   }, [synthBreathIntro]);
 
   useEffect(() => {
+    timerRef.current.phraseBanks = phraseBanks;
+  }, [phraseBanks]);
+
+  useEffect(() => {
+    timerRef.current.autoRemix = autoRemix;
+  }, [autoRemix]);
+
+  useEffect(() => {
     try {
       const prefs: StoredPrefs = {
         preset,
@@ -364,6 +436,7 @@ export default function App() {
         animationStyle,
         phaseSounds,
         synthBreathIntro,
+        autoRemix,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
     } catch {
@@ -377,6 +450,7 @@ export default function App() {
     animationStyle,
     phaseSounds,
     synthBreathIntro,
+    autoRemix,
   ]);
 
   const resetSession = useCallback(
@@ -515,6 +589,31 @@ export default function App() {
           const completed = state.cyclesCompleted + 1;
           state.cyclesCompleted = completed;
           setCyclesCompleted(completed);
+
+          // Rotate hold phrases when auto-remix is active for that phase
+          let nextPrompts: VoicePrompts = state.voicePrompts;
+          let promptsChanged = false;
+          for (const holdKey of ['hold1', 'hold2'] as const) {
+            if (!state.autoRemix[holdKey]) continue;
+            const bank = state.phraseBanks[holdKey];
+            if (bank.length <= 1) continue;
+            const currText: string = nextPrompts[holdKey].text;
+            const nextText = pickRandomPhrase(bank, currText);
+            if (nextText !== null && nextText !== currText) {
+              nextPrompts = {
+                ...nextPrompts,
+                [holdKey]: {
+                  ...nextPrompts[holdKey],
+                  text: nextText,
+                },
+              };
+              promptsChanged = true;
+            }
+          }
+          if (promptsChanged) {
+            state.voicePrompts = nextPrompts;
+            setVoicePrompts(nextPrompts);
+          }
 
           let nextDurations = state.activeDurations;
           if (state.progressionMode === 'up') {
@@ -840,10 +939,37 @@ export default function App() {
   }, [phraseBanks]);
 
   const handleUpdatePhraseBank = (phase: HoldPhaseKey, nextPhrases: string[]) => {
-    setPhraseBanks((prev) => ({
-      ...prev,
-      [phase]: nextPhrases,
-    }));
+    setPhraseBanks((prev) => {
+      const updated = { ...prev, [phase]: nextPhrases };
+      timerRef.current.phraseBanks = updated;
+      return updated;
+    });
+  };
+
+  const handleToggleAutoRemix = (phase: HoldPhaseKey) => {
+    const turningOn = !timerRef.current.autoRemix[phase];
+    const nextAutoRemix: AutoRemixConfig = {
+      ...timerRef.current.autoRemix,
+      [phase]: turningOn,
+    };
+    timerRef.current.autoRemix = nextAutoRemix;
+    setAutoRemix(nextAutoRemix);
+
+    if (turningOn) {
+      const bank = timerRef.current.phraseBanks[phase];
+      const nextText = pickRandomPhrase(bank, timerRef.current.voicePrompts[phase].text);
+      if (nextText !== null) {
+        const nextPrompts: VoicePrompts = {
+          ...timerRef.current.voicePrompts,
+          [phase]: {
+            ...timerRef.current.voicePrompts[phase],
+            text: nextText,
+          },
+        };
+        timerRef.current.voicePrompts = nextPrompts;
+        setVoicePrompts(nextPrompts);
+      }
+    }
   };
 
   useEffect(() => {
@@ -1132,6 +1258,7 @@ export default function App() {
             synthBreathIntro={synthBreathIntro}
             practiceLog={practiceLog}
             phraseBanks={phraseBanks}
+            autoRemix={autoRemix}
             onSelectPreset={handleSelectPreset}
             onDraftChange={handleDraftChange}
             onCommitDraftField={handleCommitDraftField}
@@ -1146,6 +1273,7 @@ export default function App() {
             onTestPhaseSound={(sound, phase) => soundEngine.testPhaseSound(sound, phase)}
             onToggleSynthBreathIntro={handleToggleSynthBreathIntro}
             onUpdatePhraseBank={handleUpdatePhraseBank}
+            onToggleAutoRemix={handleToggleAutoRemix}
             onClearHistory={handleClearHistory}
           />
         )}

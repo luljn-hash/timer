@@ -134,6 +134,18 @@ export type HoldPhaseKey = 'hold1' | 'hold2';
 
 export type PhraseBanks = Record<HoldPhaseKey, string[]>;
 
+export type AutoRemixConfig = Record<HoldPhaseKey, boolean>;
+
+export const DEFAULT_PHRASE_BANKS: PhraseBanks = {
+  hold1: ['olha o espaço', 'ouvir até morrer', 'fecha tudo'],
+  hold2: ['morra um pouco', 'respiração suave em 80', 'ajeita algo na cada lugar'],
+};
+
+export const DEFAULT_AUTO_REMIX: AutoRemixConfig = {
+  hold1: false,
+  hold2: false,
+};
+
 export const DEFAULT_VOICE_PROMPTS: VoicePrompts = {
   inhale: {
     enabled: true,
@@ -142,7 +154,7 @@ export const DEFAULT_VOICE_PROMPTS: VoicePrompts = {
   },
   hold1: {
     enabled: true,
-    text: '',
+    text: 'olha o espaço',
     lang: 'pt',
   },
   exhale: {
@@ -152,8 +164,8 @@ export const DEFAULT_VOICE_PROMPTS: VoicePrompts = {
   },
   hold2: {
     enabled: true,
-    text: 'forma.',
-    lang: 'nl',
+    text: 'morra um pouco',
+    lang: 'pt',
   },
   checkIn: {
     enabled: true,

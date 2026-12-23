@@ -3,6 +3,7 @@ import { Check, ChevronDown, ListPlus, Shuffle, SkipForward, Volume2 } from 'luc
 import {
   ANIMATION_OPTIONS,
   AnimationStyle,
+  AutoRemixConfig,
   HoldPhaseKey,
   PRESET_OPTIONS,
   PhaseDurations,
@@ -37,6 +38,7 @@ interface ControlPanelProps {
   synthBreathIntro: SynthBreathIntroConfig;
   practiceLog: PracticeLogEntry[];
   phraseBanks: PhraseBanks;
+  autoRemix: AutoRemixConfig;
   onSelectPreset: (presetId: PresetId) => void;
   onDraftChange: (key: keyof PhaseDurations, rawValue: string) => void;
   onCommitDraftField: (key: keyof PhaseDurations) => void;
@@ -51,6 +53,7 @@ interface ControlPanelProps {
   onTestPhaseSound: (style: SoundStyle, phase: PhaseKey) => void;
   onToggleSynthBreathIntro: (phase: 'inhale' | 'exhale') => void;
   onUpdatePhraseBank: (phase: HoldPhaseKey, nextPhrases: string[]) => void;
+  onToggleAutoRemix: (phase: HoldPhaseKey) => void;
   onClearHistory: () => void;
 }
 
@@ -67,8 +70,8 @@ const VOICE_MOMENTS: {
   },
   {
     key: 'hold1',
-    label: 'Mantener (pt)',
-    placeholder: '',
+    label: 'Mantener',
+    placeholder: 'olha o espaço',
   },
   {
     key: 'exhale',
@@ -77,8 +80,8 @@ const VOICE_MOMENTS: {
   },
   {
     key: 'hold2',
-    label: 'Al mantener final (nl)',
-    placeholder: 'forma.',
+    label: 'Al mantener final',
+    placeholder: 'morra um pouco',
   },
   {
     key: 'checkIn',
@@ -153,6 +156,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   synthBreathIntro,
   practiceLog,
   phraseBanks,
+  autoRemix,
   onSelectPreset,
   onDraftChange,
   onCommitDraftField,
@@ -167,6 +171,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onTestPhaseSound,
   onToggleSynthBreathIntro,
   onUpdatePhraseBank,
+  onToggleAutoRemix,
   onClearHistory,
 }) => {
   // Compact defaults: only rhythm & durations expanded initially
@@ -191,21 +196,13 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     onChangeVoicePromptText(phase, list[nextIdx]);
   };
 
-  const handleRemixPhrase = (phase: HoldPhaseKey) => {
+  const handleRemixToggle = (phase: HoldPhaseKey) => {
     const list = phraseBanks[phase];
     if (!list.length) {
       setEditingBankPhase(phase);
       return;
     }
-    if (list.length === 1) {
-      onChangeVoicePromptText(phase, list[0]);
-      return;
-    }
-    const currText = voicePrompts[phase].text.trim();
-    const candidates = list.filter((p) => p.trim() !== currText);
-    const pool = candidates.length > 0 ? candidates : list;
-    const picked = pool[Math.floor(Math.random() * pool.length)];
-    onChangeVoicePromptText(phase, picked);
+    onToggleAutoRemix(phase);
   };
 
   const toggleSection = (id: SectionId) => {
@@ -462,7 +459,9 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                           cfg.enabled ? 'text-[#F3F2EA]' : 'text-[#A8A89F]'
                         }`}
                       >
-                        {moment.label}
+                        {moment.key === 'hold1' || moment.key === 'hold2'
+                          ? `${moment.label} (${cfg.lang ?? 'pt'})`
+                          : moment.label}
                       </span>
                       {partCount > 1 && (
                         <span className="text-[11px] font-mono-tabular text-[#8E8E85]">
@@ -533,12 +532,21 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => handleRemixPhrase(moment.key as HoldPhaseKey)}
-                        title="Frase aleatoria (remix)"
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#232321] border border-white/10 hover:bg-white/[0.08] text-[11px] font-medium text-[#C8C7BD] hover:text-[#F3F2EA] transition-colors cursor-pointer"
+                        onClick={() => handleRemixToggle(moment.key as HoldPhaseKey)}
+                        aria-pressed={autoRemix[moment.key]}
+                        title={
+                          autoRemix[moment.key]
+                            ? 'Remix activo: alterna frase aleatoria en cada ciclo (clic para desactivar)'
+                            : 'Activar remix: elige una frase aleatoria y alterna cada ciclo'
+                        }
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] transition-colors cursor-pointer ${
+                          autoRemix[moment.key]
+                            ? 'bg-[#D4A039]/20 border-[#D4A039]/55 text-[#F3D28B] font-semibold'
+                            : 'bg-[#232321] border-white/10 hover:bg-white/[0.08] text-[#C8C7BD] hover:text-[#F3F2EA] font-medium'
+                        }`}
                       >
                         <Shuffle className="w-3 h-3 text-[#D4A039]" />
-                        <span>Remix</span>
+                        <span>{autoRemix[moment.key] ? 'Remix · ciclo' : 'Remix'}</span>
                       </button>
 
                       <button
@@ -744,8 +752,10 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
       {editingBankPhase !== null && (
         <PhraseBankModal
           phase={editingBankPhase}
-          title={editingBankPhase === 'hold1' ? 'Mantener (pt)' : 'Al mantener final (nl)'}
-          lang={voicePrompts[editingBankPhase].lang ?? (editingBankPhase === 'hold1' ? 'pt' : 'nl')}
+          title={`${
+            editingBankPhase === 'hold1' ? 'Mantener' : 'Al mantener final'
+          } (${voicePrompts[editingBankPhase].lang ?? 'pt'})`}
+          lang={voicePrompts[editingBankPhase].lang ?? 'pt'}
           activeText={voicePrompts[editingBankPhase].text}
           phrases={phraseBanks[editingBankPhase]}
           onSavePhrases={(next) => onUpdatePhraseBank(editingBankPhase, next)}

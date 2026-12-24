@@ -242,7 +242,7 @@ class SoundEngine {
       sound === 'tibetan_bell'
         ? 4.2
         : sound === 'deep_water'
-          ? 4.2
+          ? 5.0
           : sound === 'continuous_beep'
             ? 3.2
             : 1.8;
@@ -404,9 +404,16 @@ class SoundEngine {
         try {
           node.stop(now + 0.1);
         } catch {
-          // Ignore already stopped source
+          // Ignore already stopped or future-scheduled source
         }
       }
+      window.setTimeout(() => {
+        try {
+          gain.disconnect();
+        } catch {
+          // Ignore already disconnected node
+        }
+      }, 130);
     } catch {
       // Ignore cleanup errors
     }
@@ -788,7 +795,7 @@ class SoundEngine {
       const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.075;
       b6 = white * 0.115926;
 
-      raw[i] = Math.max(-1, Math.min(1, brown * 0.72 + pink * 0.34));
+      raw[i] = Math.max(-1, Math.min(1, brown * 0.58 + pink * 0.48));
     }
 
     // Crossfade tail into head so looping is seamless with zero click
@@ -815,125 +822,229 @@ class SoundEngine {
   ) {
     const now = ctx.currentTime;
     const safeDur = Math.max(0.4, durationSeconds);
+    const scheduledSources: (AudioBufferSourceNode | OscillatorNode)[] = [];
 
-    const source = ctx.createBufferSource();
-    source.buffer = this.getOrCreateWaterBuffer(ctx);
-    source.loop = true;
+    // Unified master bus so descrescendo and pause fade ALL layers & echoes together
+    const masterGain = ctx.createGain();
+    const warmthCap = ctx.createBiquadFilter();
+    warmthCap.type = 'lowpass';
+    warmthCap.frequency.setValueAtTime(1950, now);
+    warmthCap.Q.setValueAtTime(0.55, now);
 
-    // Deep river body filter
-    const bodyFilter = ctx.createBiquadFilter();
-    bodyFilter.type = 'lowpass';
-    bodyFilter.Q.setValueAtTime(0.75, now);
-
-    // Swirling low-mid current filter for flowing water texture
-    const flowFilter = ctx.createBiquadFilter();
-    flowFilter.type = 'bandpass';
-    flowFilter.Q.setValueAtTime(1.5, now);
-
-    // Subtle warm bass boost
     const bassShelf = ctx.createBiquadFilter();
     bassShelf.type = 'lowshelf';
-    bassShelf.frequency.setValueAtTime(105, now);
-    bassShelf.gain.setValueAtTime(5.5, now);
+    bassShelf.frequency.setValueAtTime(160, now);
+    bassShelf.gain.setValueAtTime(4.5, now);
 
-    const bodyGain = ctx.createGain();
-    const flowGain = ctx.createGain();
-    const masterGain = ctx.createGain();
+    // Subtle submerged water bed (kept very low so it never sounds like wind)
+    const bedSource = ctx.createBufferSource();
+    bedSource.buffer = this.getOrCreateWaterBuffer(ctx);
+    bedSource.loop = true;
+    scheduledSources.push(bedSource);
 
-    // Gentle organic motion LFOs so water rolls instead of sounding static
-    const waveLfo = ctx.createOscillator();
-    waveLfo.type = 'sine';
-    waveLfo.frequency.setValueAtTime(0.24, now);
-    const waveToBody = ctx.createGain();
-    const waveToFlow = ctx.createGain();
-    waveToBody.gain.setValueAtTime(36, now);
-    waveToFlow.gain.setValueAtTime(68, now);
-    waveLfo.connect(waveToBody);
-    waveLfo.connect(waveToFlow);
-    waveToBody.connect(bodyFilter.frequency);
-    waveToFlow.connect(flowFilter.frequency);
+    const bedFilter = ctx.createBiquadFilter();
+    bedFilter.type = 'lowpass';
+    bedFilter.Q.setValueAtTime(0.6, now);
 
-    const rippleLfo = ctx.createOscillator();
-    rippleLfo.type = 'sine';
-    rippleLfo.frequency.setValueAtTime(0.58, now);
-    const rippleDepth = ctx.createGain();
-    rippleDepth.gain.setValueAtTime(0.18, now);
-    rippleLfo.connect(rippleDepth);
-    rippleDepth.connect(flowGain.gain);
+    const bedGain = ctx.createGain();
+    bedGain.gain.setValueAtTime(0.14, now);
 
-    bodyGain.gain.setValueAtTime(1.25, now);
-    flowGain.gain.setValueAtTime(0.68, now);
+    // Main bubbling bus (dry + warm liquid chamber echo)
+    const bubbleBus = ctx.createGain();
+    bubbleBus.gain.setValueAtTime(1.0, now);
 
+    const echoFilter = ctx.createBiquadFilter();
+    echoFilter.type = 'lowpass';
+    echoFilter.frequency.setValueAtTime(880, now);
+    echoFilter.Q.setValueAtTime(0.5, now);
+
+    const delayA = ctx.createDelay(0.5);
+    delayA.delayTime.setValueAtTime(0.135, now);
+    const fbA = ctx.createGain();
+    fbA.gain.setValueAtTime(0.24, now);
+
+    const delayB = ctx.createDelay(0.5);
+    delayB.delayTime.setValueAtTime(0.225, now);
+    const fbB = ctx.createGain();
+    fbB.gain.setValueAtTime(0.2, now);
+
+    const wetGain = ctx.createGain();
+    wetGain.gain.setValueAtTime(0.36, now);
+
+    // Wire chamber echo
+    bubbleBus.connect(echoFilter);
+    echoFilter.connect(delayA);
+    delayA.connect(fbA);
+    fbA.connect(delayA);
+    delayA.connect(wetGain);
+
+    echoFilter.connect(delayB);
+    delayB.connect(fbB);
+    fbB.connect(delayB);
+    delayB.connect(wetGain);
+
+    // Phase-shaped warmth & descrescendo envelope
     if (phase === 'exhale') {
-      // Smooth bass-forward descrescendo mimicking calm deep flowing water releasing tension
-      bodyFilter.frequency.setValueAtTime(420, now);
-      bodyFilter.frequency.exponentialRampToValueAtTime(210, now + safeDur * 0.5);
-      bodyFilter.frequency.exponentialRampToValueAtTime(102, now + safeDur);
+      bedFilter.frequency.setValueAtTime(280, now);
+      bedFilter.frequency.exponentialRampToValueAtTime(150, now + safeDur * 0.55);
+      bedFilter.frequency.exponentialRampToValueAtTime(92, now + safeDur);
 
-      flowFilter.frequency.setValueAtTime(330, now);
-      flowFilter.frequency.exponentialRampToValueAtTime(165, now + safeDur * 0.52);
-      flowFilter.frequency.exponentialRampToValueAtTime(92, now + safeDur);
-
-      const peak = 0.85 * scale;
-      const mid = Math.max(0.06, 0.36 * scale);
+      const peak = 0.92 * scale;
+      const mid = Math.max(0.1, 0.42 * scale);
+      const tail = Math.max(0.02, 0.1 * scale);
       masterGain.gain.setValueAtTime(0.0001, now);
-      masterGain.gain.linearRampToValueAtTime(peak, now + Math.min(0.42, safeDur * 0.14));
-      masterGain.gain.exponentialRampToValueAtTime(mid, now + safeDur * 0.55);
+      masterGain.gain.linearRampToValueAtTime(peak, now + Math.min(0.22, safeDur * 0.08));
+      masterGain.gain.exponentialRampToValueAtTime(mid, now + safeDur * 0.5);
+      masterGain.gain.exponentialRampToValueAtTime(tail, now + safeDur * 0.82);
       masterGain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
     } else if (phase === 'inhale') {
-      bodyFilter.frequency.setValueAtTime(118, now);
-      bodyFilter.frequency.exponentialRampToValueAtTime(360, now + safeDur * 0.78);
-      bodyFilter.frequency.exponentialRampToValueAtTime(300, now + safeDur);
+      bedFilter.frequency.setValueAtTime(100, now);
+      bedFilter.frequency.exponentialRampToValueAtTime(260, now + safeDur * 0.78);
+      bedFilter.frequency.exponentialRampToValueAtTime(210, now + safeDur);
 
-      flowFilter.frequency.setValueAtTime(105, now);
-      flowFilter.frequency.exponentialRampToValueAtTime(295, now + safeDur * 0.8);
-      flowFilter.frequency.exponentialRampToValueAtTime(240, now + safeDur);
-
-      const peak = 0.78 * scale;
+      const peak = 0.82 * scale;
       masterGain.gain.setValueAtTime(0.0001, now);
-      masterGain.gain.exponentialRampToValueAtTime(peak, now + safeDur * 0.68);
+      masterGain.gain.exponentialRampToValueAtTime(peak, now + safeDur * 0.7);
       masterGain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
     } else {
-      const holdCutoff = phase === 'hold1' ? 185 : 130;
-      bodyFilter.frequency.setValueAtTime(holdCutoff, now);
-      bodyFilter.frequency.exponentialRampToValueAtTime(Math.max(85, holdCutoff * 0.65), now + safeDur);
-
-      flowFilter.frequency.setValueAtTime(holdCutoff * 0.88, now);
-      flowFilter.frequency.exponentialRampToValueAtTime(Math.max(75, holdCutoff * 0.6), now + safeDur);
+      bedFilter.frequency.setValueAtTime(145, now);
+      bedFilter.frequency.exponentialRampToValueAtTime(95, now + safeDur);
 
       masterGain.gain.setValueAtTime(0.0001, now);
-      masterGain.gain.linearRampToValueAtTime(0.32 * scale, now + Math.min(0.3, safeDur * 0.25));
+      masterGain.gain.linearRampToValueAtTime(0.36 * scale, now + Math.min(0.25, safeDur * 0.2));
       masterGain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
     }
 
-    source.connect(bodyFilter);
-    bodyFilter.connect(bodyGain);
-    bodyGain.connect(bassShelf);
+    // Authentic multi-sized Minnaert bubbles (warm rising-pitch sine pops)
+    const scheduleBubble = (startAt: number, progress: number) => {
+      const roll = Math.random();
+      const registerShift =
+        phase === 'exhale'
+          ? 1 - progress * 0.34
+          : phase === 'inhale'
+            ? 0.72 + progress * 0.28
+            : 0.76;
 
-    source.connect(flowFilter);
-    flowFilter.connect(flowGain);
-    flowGain.connect(bassShelf);
+      let baseFreq: number;
+      let mult: number;
+      let dur: number;
+      let attack: number;
+      let baseAmp: number;
 
-    bassShelf.connect(masterGain);
+      if (roll < 0.36) {
+        // Deep cozy underwater "glug / bloop"
+        baseFreq = (175 + Math.random() * 155) * registerShift;
+        mult = 1.48 + Math.random() * 0.38;
+        dur = 0.088 + Math.random() * 0.068;
+        attack = 0.012;
+        baseAmp = 0.14 + Math.random() * 0.08;
+      } else if (roll < 0.8) {
+        // Clear medium spring bubble
+        baseFreq = (340 + Math.random() * 300) * registerShift;
+        mult = 1.42 + Math.random() * 0.32;
+        dur = 0.056 + Math.random() * 0.048;
+        attack = 0.008;
+        baseAmp = 0.095 + Math.random() * 0.055;
+      } else {
+        // Delicate tiny ripple bubble
+        baseFreq = (680 + Math.random() * 440) * registerShift;
+        mult = 1.3 + Math.random() * 0.22;
+        dur = 0.032 + Math.random() * 0.026;
+        attack = 0.005;
+        baseAmp = 0.045 + Math.random() * 0.035;
+      }
+
+      if (startAt + dur >= now + safeDur) return;
+
+      const ampFactor =
+        phase === 'exhale'
+          ? 1 - progress * 0.56
+          : phase === 'inhale'
+            ? 0.4 + progress * 0.6
+            : 0.42;
+      const peakAmp = baseAmp * ampFactor;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseFreq, startAt);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * mult, startAt + dur);
+
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.linearRampToValueAtTime(peakAmp, startAt + attack);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + dur);
+
+      osc.connect(gain);
+      gain.connect(bubbleBus);
+
+      osc.start(startAt);
+      osc.stop(startAt + dur + 0.015);
+      scheduledSources.push(osc);
+    };
+
+    // Schedule organic clusters of 2-4 bubbles that gradually calm down on exhale
+    const maxBubbles = 180;
+    let cursor = 0.04 + Math.random() * 0.06;
+    let count = 0;
+
+    while (cursor < safeDur - 0.08 && count < maxBubbles) {
+      const progress = Math.min(1, cursor / safeDur);
+      const clusterSize =
+        phase === 'exhale'
+          ? progress < 0.45
+            ? 2 + Math.floor(Math.random() * 3) // 2-4 bubbles
+            : progress < 0.78
+              ? 1 + Math.floor(Math.random() * 2) // 1-2 bubbles
+              : 1
+          : phase === 'inhale'
+            ? progress > 0.55
+              ? 2 + Math.floor(Math.random() * 2)
+              : 1 + (Math.random() < 0.4 ? 1 : 0)
+            : 1;
+
+      let clusterTime = cursor;
+      for (let b = 0; b < clusterSize && count < maxBubbles; b++) {
+        if (clusterTime >= safeDur - 0.08) break;
+        scheduleBubble(now + clusterTime, Math.min(1, clusterTime / safeDur));
+        count++;
+        clusterTime += 0.055 + Math.random() * 0.075;
+      }
+
+      if (phase === 'exhale') {
+        const minPause = 0.11 + progress * 0.42;
+        const spread = 0.16 + progress * 0.56;
+        cursor = clusterTime + minPause + Math.random() * spread;
+      } else if (phase === 'inhale') {
+        const minPause = 0.42 - progress * 0.28;
+        cursor = clusterTime + Math.max(0.11, minPause) + Math.random() * 0.22;
+      } else {
+        cursor = clusterTime + 0.55 + Math.random() * 0.75;
+      }
+    }
+
+    // Mix layers into master bus
+    bedSource.connect(bedFilter);
+    bedFilter.connect(bedGain);
+    bedGain.connect(bassShelf);
+
+    bubbleBus.connect(bassShelf);
+    wetGain.connect(bassShelf);
+
+    bassShelf.connect(warmthCap);
+    warmthCap.connect(masterGain);
     masterGain.connect(ctx.destination);
 
-    source.onended = () => {
+    bedSource.onended = () => {
       if (this.activeWaterNodes?.gain === masterGain) {
         this.activeWaterNodes = null;
       }
     };
 
-    source.start(now, Math.random() * 2.5);
-    waveLfo.start(now);
-    rippleLfo.start(now);
-
-    const stopAt = now + safeDur + 0.08;
-    source.stop(stopAt);
-    waveLfo.stop(stopAt);
-    rippleLfo.stop(stopAt);
+    bedSource.start(now, Math.random() * 2.5);
+    bedSource.stop(now + safeDur + 0.08);
 
     this.activeWaterNodes = {
-      sources: [source, waveLfo, rippleLfo],
+      sources: scheduledSources,
       gain: masterGain,
     };
   }

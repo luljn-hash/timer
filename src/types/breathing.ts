@@ -99,7 +99,7 @@ export const SOUND_OPTIONS: { id: SoundStyle; label: string }[] = [
   { id: 'beeps', label: 'Tonos' },
   { id: 'triple_beep', label: 'Triple beep' },
   { id: 'continuous_beep', label: 'Beep continuo (latido)' },
-  { id: 'deep_water', label: 'Agua grave (descenso)' },
+  { id: 'deep_water', label: 'Agua relajante' },
   { id: 'bell', label: 'Campana' },
   { id: 'tibetan_bell', label: 'Campana tibetana larga' },
   { id: 'chime', label: 'Carrillón' },

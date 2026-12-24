@@ -15,6 +15,11 @@ export function splitVoiceSegments(rawText: string): string[] {
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private activeGlideNodes: { osc: OscillatorNode; gain: GainNode } | null = null;
+  private activeWaterNodes: {
+    sources: (AudioBufferSourceNode | OscillatorNode)[];
+    gain: GainNode;
+  } | null = null;
+  private waterBuffer: AudioBuffer | null = null;
   private activeNoiseNode: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
   private keepAliveNode: { osc: OscillatorNode; gain: GainNode } | null = null;
   private cachedVoices: Partial<Record<VoiceLang, SpeechSynthesisVoice>> = {};
@@ -234,7 +239,13 @@ class SoundEngine {
   public testPhaseSound(sound: SoundStyle, phase: PhaseKey) {
     this.unlock();
     const previewDuration =
-      sound === 'tibetan_bell' ? 4.2 : sound === 'continuous_beep' ? 3.2 : 1.8;
+      sound === 'tibetan_bell'
+        ? 4.2
+        : sound === 'deep_water'
+          ? 4.2
+          : sound === 'continuous_beep'
+            ? 3.2
+            : 1.8;
     this.playPhaseCue(sound, phase, previewDuration, 1);
   }
 
@@ -381,7 +392,29 @@ class SoundEngine {
     this.activeNoiseNode = { source, gain: masterGain };
   }
 
+  private stopActiveWater() {
+    if (!this.activeWaterNodes || !this.ctx) return;
+    try {
+      const { sources, gain } = this.activeWaterNodes;
+      const now = this.ctx.currentTime;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+      for (const node of sources) {
+        try {
+          node.stop(now + 0.1);
+        } catch {
+          // Ignore already stopped source
+        }
+      }
+    } catch {
+      // Ignore cleanup errors
+    }
+    this.activeWaterNodes = null;
+  }
+
   public stopActiveGlide() {
+    this.stopActiveWater();
     if (!this.activeGlideNodes || !this.ctx) return;
     try {
       const { osc, gain } = this.activeGlideNodes;
@@ -487,6 +520,11 @@ class SoundEngine {
 
     if (sound === 'glide') {
       this.startGlide(ctx, phase, durationSeconds, scale);
+      return;
+    }
+
+    if (sound === 'deep_water') {
+      this.startDeepWater(ctx, phase, durationSeconds, scale);
     }
   }
 
@@ -713,6 +751,191 @@ class SoundEngine {
     osc.stop(now + safeDur + 0.05);
 
     this.activeGlideNodes = { osc, gain };
+  }
+
+  private getOrCreateWaterBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.waterBuffer && this.waterBuffer.sampleRate === ctx.sampleRate) {
+      return this.waterBuffer;
+    }
+
+    const durationSec = 5;
+    const totalSamples = Math.floor(ctx.sampleRate * durationSec);
+    const fadeSamples = Math.floor(ctx.sampleRate * 0.45);
+    const rawLength = totalSamples + fadeSamples;
+    const raw = new Float32Array(rawLength);
+
+    // Warm deep brown noise layered with subtle pink noise for natural flowing water body
+    let lastBrown = 0;
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let b3 = 0;
+    let b4 = 0;
+    let b5 = 0;
+    let b6 = 0;
+
+    for (let i = 0; i < rawLength; i++) {
+      const white = Math.random() * 2 - 1;
+      lastBrown = (lastBrown + 0.028 * white) / 1.028;
+      const brown = lastBrown * 3.1;
+
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.96900 * b2 + white * 0.1538520;
+      b3 = 0.86650 * b3 + white * 0.3104856;
+      b4 = 0.55000 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.0168980;
+      const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.075;
+      b6 = white * 0.115926;
+
+      raw[i] = Math.max(-1, Math.min(1, brown * 0.72 + pink * 0.34));
+    }
+
+    // Crossfade tail into head so looping is seamless with zero click
+    const buffer = ctx.createBuffer(1, totalSamples, ctx.sampleRate);
+    const out = buffer.getChannelData(0);
+    for (let i = 0; i < totalSamples; i++) {
+      if (i < fadeSamples) {
+        const t = i / fadeSamples;
+        out[i] = raw[totalSamples + i] * (1 - t) + raw[i] * t;
+      } else {
+        out[i] = raw[i];
+      }
+    }
+
+    this.waterBuffer = buffer;
+    return buffer;
+  }
+
+  private startDeepWater(
+    ctx: AudioContext,
+    phase: PhaseKey,
+    durationSeconds: number,
+    scale = 1
+  ) {
+    const now = ctx.currentTime;
+    const safeDur = Math.max(0.4, durationSeconds);
+
+    const source = ctx.createBufferSource();
+    source.buffer = this.getOrCreateWaterBuffer(ctx);
+    source.loop = true;
+
+    // Deep river body filter
+    const bodyFilter = ctx.createBiquadFilter();
+    bodyFilter.type = 'lowpass';
+    bodyFilter.Q.setValueAtTime(0.75, now);
+
+    // Swirling low-mid current filter for flowing water texture
+    const flowFilter = ctx.createBiquadFilter();
+    flowFilter.type = 'bandpass';
+    flowFilter.Q.setValueAtTime(1.5, now);
+
+    // Subtle warm bass boost
+    const bassShelf = ctx.createBiquadFilter();
+    bassShelf.type = 'lowshelf';
+    bassShelf.frequency.setValueAtTime(105, now);
+    bassShelf.gain.setValueAtTime(5.5, now);
+
+    const bodyGain = ctx.createGain();
+    const flowGain = ctx.createGain();
+    const masterGain = ctx.createGain();
+
+    // Gentle organic motion LFOs so water rolls instead of sounding static
+    const waveLfo = ctx.createOscillator();
+    waveLfo.type = 'sine';
+    waveLfo.frequency.setValueAtTime(0.24, now);
+    const waveToBody = ctx.createGain();
+    const waveToFlow = ctx.createGain();
+    waveToBody.gain.setValueAtTime(36, now);
+    waveToFlow.gain.setValueAtTime(68, now);
+    waveLfo.connect(waveToBody);
+    waveLfo.connect(waveToFlow);
+    waveToBody.connect(bodyFilter.frequency);
+    waveToFlow.connect(flowFilter.frequency);
+
+    const rippleLfo = ctx.createOscillator();
+    rippleLfo.type = 'sine';
+    rippleLfo.frequency.setValueAtTime(0.58, now);
+    const rippleDepth = ctx.createGain();
+    rippleDepth.gain.setValueAtTime(0.18, now);
+    rippleLfo.connect(rippleDepth);
+    rippleDepth.connect(flowGain.gain);
+
+    bodyGain.gain.setValueAtTime(1.25, now);
+    flowGain.gain.setValueAtTime(0.68, now);
+
+    if (phase === 'exhale') {
+      // Smooth bass-forward descrescendo mimicking calm deep flowing water releasing tension
+      bodyFilter.frequency.setValueAtTime(420, now);
+      bodyFilter.frequency.exponentialRampToValueAtTime(210, now + safeDur * 0.5);
+      bodyFilter.frequency.exponentialRampToValueAtTime(102, now + safeDur);
+
+      flowFilter.frequency.setValueAtTime(330, now);
+      flowFilter.frequency.exponentialRampToValueAtTime(165, now + safeDur * 0.52);
+      flowFilter.frequency.exponentialRampToValueAtTime(92, now + safeDur);
+
+      const peak = 0.85 * scale;
+      const mid = Math.max(0.06, 0.36 * scale);
+      masterGain.gain.setValueAtTime(0.0001, now);
+      masterGain.gain.linearRampToValueAtTime(peak, now + Math.min(0.42, safeDur * 0.14));
+      masterGain.gain.exponentialRampToValueAtTime(mid, now + safeDur * 0.55);
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
+    } else if (phase === 'inhale') {
+      bodyFilter.frequency.setValueAtTime(118, now);
+      bodyFilter.frequency.exponentialRampToValueAtTime(360, now + safeDur * 0.78);
+      bodyFilter.frequency.exponentialRampToValueAtTime(300, now + safeDur);
+
+      flowFilter.frequency.setValueAtTime(105, now);
+      flowFilter.frequency.exponentialRampToValueAtTime(295, now + safeDur * 0.8);
+      flowFilter.frequency.exponentialRampToValueAtTime(240, now + safeDur);
+
+      const peak = 0.78 * scale;
+      masterGain.gain.setValueAtTime(0.0001, now);
+      masterGain.gain.exponentialRampToValueAtTime(peak, now + safeDur * 0.68);
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
+    } else {
+      const holdCutoff = phase === 'hold1' ? 185 : 130;
+      bodyFilter.frequency.setValueAtTime(holdCutoff, now);
+      bodyFilter.frequency.exponentialRampToValueAtTime(Math.max(85, holdCutoff * 0.65), now + safeDur);
+
+      flowFilter.frequency.setValueAtTime(holdCutoff * 0.88, now);
+      flowFilter.frequency.exponentialRampToValueAtTime(Math.max(75, holdCutoff * 0.6), now + safeDur);
+
+      masterGain.gain.setValueAtTime(0.0001, now);
+      masterGain.gain.linearRampToValueAtTime(0.32 * scale, now + Math.min(0.3, safeDur * 0.25));
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
+    }
+
+    source.connect(bodyFilter);
+    bodyFilter.connect(bodyGain);
+    bodyGain.connect(bassShelf);
+
+    source.connect(flowFilter);
+    flowFilter.connect(flowGain);
+    flowGain.connect(bassShelf);
+
+    bassShelf.connect(masterGain);
+    masterGain.connect(ctx.destination);
+
+    source.onended = () => {
+      if (this.activeWaterNodes?.gain === masterGain) {
+        this.activeWaterNodes = null;
+      }
+    };
+
+    source.start(now, Math.random() * 2.5);
+    waveLfo.start(now);
+    rippleLfo.start(now);
+
+    const stopAt = now + safeDur + 0.08;
+    source.stop(stopAt);
+    waveLfo.stop(stopAt);
+    rippleLfo.stop(stopAt);
+
+    this.activeWaterNodes = {
+      sources: [source, waveLfo, rippleLfo],
+      gain: masterGain,
+    };
   }
 }
 

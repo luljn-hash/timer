@@ -41,8 +41,8 @@ import {
 } from './types/breathing';
 import { soundEngine } from './utils/soundEngine';
 
-const STORAGE_KEY = 'calma_breathing_prefs_v9';
-const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v8';
+const STORAGE_KEY = 'calma_breathing_prefs_v10';
+const LEGACY_STORAGE_KEY = 'calma_breathing_prefs_v9';
 const HISTORY_STORAGE_KEY = 'calma_practice_history_v1';
 const PHRASE_BANKS_STORAGE_KEY = 'calma_phrase_banks_v2';
 const LEGACY_PHRASE_BANKS_KEY = 'calma_phrase_banks_v1';
@@ -108,6 +108,7 @@ const VALID_SOUNDS: SoundStyle[] = [
   'beeps',
   'triple_beep',
   'continuous_beep',
+  'deep_water',
   'bell',
   'tibetan_bell',
   'chime',
@@ -194,7 +195,7 @@ function loadPrefs(): StoredPrefs {
       };
     }
 
-    // Migrate v8 preferences while filling default hold1/hold2 Portuguese phrases
+    // Migrate v9 preferences while adopting deep_water as the new default exhale sound
     const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw) as Partial<StoredPrefs>;
@@ -205,15 +206,19 @@ function loadPrefs(): StoredPrefs {
       if (!migratedPrompts.hold2.text.trim() || migratedPrompts.hold2.text.trim() === 'forma.') {
         migratedPrompts.hold2 = { ...migratedPrompts.hold2, text: DEFAULT_VOICE_PROMPTS.hold2.text, lang: 'pt' };
       }
+      const migratedSounds = sanitizePhaseSounds(legacy.phaseSounds, legacy.soundStyle);
+      if (migratedSounds.exhale === 'glide') {
+        migratedSounds.exhale = 'deep_water';
+      }
       return {
         preset: legacy.preset ?? 'custom',
         baseDurations: sanitizeBaseDurations(legacy.baseDurations),
         progressionMode: resolveModeFromParsed(legacy),
         voicePrompts: migratedPrompts,
         animationStyle: legacy.animationStyle ?? 'waterbowl',
-        phaseSounds: sanitizePhaseSounds(legacy.phaseSounds, legacy.soundStyle),
+        phaseSounds: migratedSounds,
         synthBreathIntro: sanitizeSynthBreathIntro(legacy.synthBreathIntro),
-        autoRemix: { ...DEFAULT_AUTO_REMIX },
+        autoRemix: sanitizeAutoRemix(legacy.autoRemix),
       };
     }
   } catch {

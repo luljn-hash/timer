@@ -14,7 +14,7 @@ export type PhaseSounds = Record<PhaseKey, SoundStyle>;
 export const DEFAULT_PHASE_SOUNDS: PhaseSounds = {
   inhale: 'continuous_beep',
   hold1: 'glide',
-  exhale: 'glide',
+  exhale: 'deep_water',
   hold2: 'glide',
 };
 
@@ -39,7 +39,16 @@ export type AnimationStyle =
   | 'waterbowl'
   | 'counter';
 
-export type SoundStyle = 'none' | 'beeps' | 'triple_beep' | 'continuous_beep' | 'bell' | 'tibetan_bell' | 'chime' | 'glide';
+export type SoundStyle =
+  | 'none'
+  | 'beeps'
+  | 'triple_beep'
+  | 'continuous_beep'
+  | 'bell'
+  | 'tibetan_bell'
+  | 'chime'
+  | 'glide'
+  | 'deep_water';
 
 export interface PresetOption {
   id: Exclude<PresetId, 'custom'>;
@@ -90,6 +99,7 @@ export const SOUND_OPTIONS: { id: SoundStyle; label: string }[] = [
   { id: 'beeps', label: 'Tonos' },
   { id: 'triple_beep', label: 'Triple beep' },
   { id: 'continuous_beep', label: 'Beep continuo (latido)' },
+  { id: 'deep_water', label: 'Agua grave (descenso)' },
   { id: 'bell', label: 'Campana' },
   { id: 'tibetan_bell', label: 'Campana tibetana larga' },
   { id: 'chime', label: 'Carrillón' },
